@@ -1,0 +1,19 @@
+# Local environment and tool files
+.env
+.DS_Store
+.agents/
+
+# Python
+*.pyc
+backend/.env
+backend/venv/
+backend/**/__pycache__/
+backend/app/**/__pycache__/
+
+# Runtime data (uploaded documents and local vector database)
+backend/data/uploads/
+backend/data/chroma_db/
+
+# Frontend dependencies and build output
+frontend/node_modules/
+frontend/dist/

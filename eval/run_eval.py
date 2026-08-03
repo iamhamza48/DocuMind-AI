@@ -375,11 +375,13 @@ def main() -> int:
     from app.services.faithfulness_service import (
         JudgeConfigurationError,
         judge_faithfulness,
-        require_judge_model
+        require_judge_model,
+        require_judge_provider
     )
 
     try:
         judge_model = require_judge_model()
+        judge_provider = require_judge_provider()
     except JudgeConfigurationError as error:
         print(f"Configuration error: {error}", file=sys.stderr)
         return 2
@@ -389,6 +391,7 @@ def main() -> int:
     metadata = {
         "started_at": datetime.now(timezone.utc).isoformat(),
         "judge_model": judge_model,
+        "judge_provider": judge_provider,
         "answer_model": settings.HF_LLM_MODEL,
         "embedding_model": settings.HF_EMBEDDING_MODEL,
         "reranker_model": settings.HF_RERANKER_MODEL,

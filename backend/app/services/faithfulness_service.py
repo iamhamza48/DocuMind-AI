@@ -110,10 +110,19 @@ def require_judge_model() -> str:
     return settings.HF_JUDGE_MODEL
 
 
+def require_judge_provider() -> str:
+    if not settings.HF_JUDGE_PROVIDER:
+        raise JudgeConfigurationError(
+            "HF_JUDGE_PROVIDER is required to run offline evaluation"
+        )
+    return settings.HF_JUDGE_PROVIDER
+
+
 @lru_cache(maxsize=1)
 def get_judge_client() -> InferenceClient:
     require_judge_model()
-    return InferenceClient(api_key=settings.HF_TOKEN)
+    provider = require_judge_provider()
+    return InferenceClient(provider=provider, api_key=settings.HF_TOKEN)
 
 
 def _is_structured_output_capability_error(error: HfHubHTTPError) -> bool:
@@ -132,12 +141,19 @@ def _is_structured_output_capability_error(error: HfHubHTTPError) -> bool:
     )
 
 
+def _safe_provider_detail(error: HfHubHTTPError) -> str:
+    detail = getattr(error, "server_message", None) or str(error)
+    # One line is readable in CI and prevents control characters altering logs.
+    return " ".join(str(detail).split())[:500]
+
+
 def judge_faithfulness(
     question: str,
     answer: str,
     context: str
 ) -> FaithfulnessJudgment:
     model = require_judge_model()
+    provider = require_judge_provider()
     prompt_template = get_prompt("faithfulness_judge")
     prompt = prompt_template.render(
         question=question,
@@ -160,9 +176,13 @@ def judge_faithfulness(
             )
         except HfHubHTTPError as error:
             if _is_structured_output_capability_error(error):
+                status = getattr(
+                    getattr(error, "response", None), "status_code", "unknown"
+                )
                 raise JudgeProviderCapabilityError(
-                    f"The selected provider for {model} does not support the "
-                    "required strict JSON-schema response_format"
+                    "Judge structured-output capability error: "
+                    f"provider={provider}, model={model}, status={status}, "
+                    f"detail={_safe_provider_detail(error)}"
                 ) from error
             raise
 

@@ -15,8 +15,15 @@ def completion_with(content: str):
 
 
 class FaithfulnessServiceTests(unittest.TestCase):
+    def setUp(self):
+        self.provider_patch = patch.object(
+            settings, "HF_JUDGE_PROVIDER", "test-provider"
+        )
+        self.provider_patch.start()
+
     def tearDown(self):
         faithfulness_service.get_judge_client.cache_clear()
+        self.provider_patch.stop()
 
     def test_parses_a_valid_judgment(self):
         judgment = faithfulness_service.parse_judgment(
@@ -128,15 +135,21 @@ class FaithfulnessServiceTests(unittest.TestCase):
         self.assertEqual(0.0, judgment.score)
         client.chat.completions.create.assert_called_once()
 
-    def test_provider_failure_is_not_retried(self):
+    def test_pre_inference_http_failure_is_not_retried(self):
         client = Mock()
-        client.chat.completions.create.side_effect = RuntimeError("rate limited")
+        response = httpx.Response(
+            429,
+            request=httpx.Request("POST", "https://router.huggingface.co/v1/chat")
+        )
+        client.chat.completions.create.side_effect = HfHubHTTPError(
+            "rate limited", response=response
+        )
 
         with patch.object(settings, "HF_JUDGE_MODEL", "test-judge"), patch.object(
             faithfulness_service,
             "get_judge_client",
             return_value=client
-        ), self.assertRaisesRegex(RuntimeError, "rate limited"):
+        ), self.assertRaisesRegex(HfHubHTTPError, "rate limited"):
             faithfulness_service.judge_faithfulness(
                 "Question", "Answer", "Context"
             )
@@ -152,20 +165,35 @@ class FaithfulnessServiceTests(unittest.TestCase):
         client.chat.completions.create.side_effect = HfHubHTTPError(
             "Input validation error: grammar is not valid: "
             "failed to compile grammar",
-            response=response
+            response=response,
+            server_message="grammar is not valid: failed to compile grammar"
         )
 
         with patch.object(settings, "HF_JUDGE_MODEL", "test-judge"), patch.object(
             faithfulness_service, "get_judge_client", return_value=client
-        ), self.assertRaisesRegex(
-            faithfulness_service.JudgeProviderCapabilityError,
-            "does not support"
-        ):
-            faithfulness_service.judge_faithfulness(
-                "Question", "Answer", "Context"
-            )
+        ), self.assertRaises(
+            faithfulness_service.JudgeProviderCapabilityError
+        ) as raised:
+            faithfulness_service.judge_faithfulness("Question", "Answer", "Context")
 
+        message = str(raised.exception)
+        self.assertIn("provider=test-provider", message)
+        self.assertIn("model=test-judge", message)
+        self.assertIn("status=422", message)
+        self.assertIn("detail=grammar is not valid", message)
         client.chat.completions.create.assert_called_once()
+
+    def test_cached_client_is_constructed_with_pinned_provider(self):
+        with patch.object(settings, "HF_JUDGE_MODEL", "test-judge"), patch.object(
+            settings, "HF_JUDGE_PROVIDER", "together"
+        ), patch.object(settings, "HF_TOKEN", "test-token"), patch.object(
+            faithfulness_service, "InferenceClient"
+        ) as client_class:
+            faithfulness_service.get_judge_client()
+
+        client_class.assert_called_once_with(
+            provider="together", api_key="test-token"
+        )
 
     def test_runner_requires_an_explicit_judge_model(self):
         with patch.object(settings, "HF_JUDGE_MODEL", None), self.assertRaisesRegex(
@@ -173,6 +201,15 @@ class FaithfulnessServiceTests(unittest.TestCase):
             "HF_JUDGE_MODEL"
         ):
             faithfulness_service.require_judge_model()
+
+    def test_runner_requires_an_explicit_judge_provider(self):
+        with patch.object(
+            settings, "HF_JUDGE_PROVIDER", None
+        ), self.assertRaisesRegex(
+            faithfulness_service.JudgeConfigurationError,
+            "HF_JUDGE_PROVIDER"
+        ):
+            faithfulness_service.require_judge_provider()
 
 
 if __name__ == "__main__":

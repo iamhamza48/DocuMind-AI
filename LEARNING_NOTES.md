@@ -24,3 +24,53 @@
 - **Evaluation parity after reranking** — Evaluation must record whether reranking was applied so a fallback run is not mistaken for cross-encoder quality. It flows from `reranker_service.py` through chat and evaluation responses.
 - **Nullable diagnostic** — A missing reranker score means the stage was not applied, which is different from a low relevance score. Nullable fields live in the response schemas and `SourceList.jsx`.
 - **Batched inference** — Scoring all query/chunk pairs in one model call reduces repeated setup overhead while preserving one score per candidate. It is verified in `backend/tests/test_reranker_service.py`.
+
+## Phase 3 — Citation Enforcement
+
+- **Source tag** — A stable label such as `S1` connects an answer claim to one final retrieved chunk. Tags are assigned by `label_source_chunks()` in `backend/app/services/citation_service.py`.
+- **Citation validation** — Deterministic checks reject invented tags and substantive sentences without an allowed tag. They live in `validate_citations()` in `backend/app/services/citation_service.py`.
+- **Fail-closed enforcement** — When validation fails, the system returns a safe failure message instead of an untrusted draft. It lives in `enforce_citations()` and `ask_question()`.
+- **Safe abstention** — The exact not-found response is accepted without a citation because it asserts no document fact. It is defined as `NOT_FOUND_RESPONSE` in `backend/app/services/citation_service.py`.
+- **Structural versus semantic support** — A valid tag proves that a returned source was referenced, not that its text truly entails the claim; semantic faithfulness will be evaluated in Phase 6. Structural checks live in `validate_citations()`.
+- **Citation diagnostics** — Validity, used tags, invented tags, and uncited claims make enforcement decisions inspectable. The API shape lives in `CitationValidationResult` in `backend/app/schemas/chat_schema.py`.
+
+## Phase 4 — Prompt Versioning
+
+- **Prompt registry** — A central loader selects and validates reusable prompt templates instead of leaving strings scattered through service code. It lives in `backend/app/services/prompt_registry.py`.
+- **Prompt family** — Related prompt versions share their own active selection, allowing answer prompts and future judge prompts to evolve independently. The `answer` family lives in `backend/config/prompts.yaml`.
+- **Fully qualified prompt version** — A name such as `answer.v1` identifies both the prompt's purpose and exact revision. It is returned by `generate_answer()` and exposed in chat and answer-evaluation responses.
+- **Template variable validation** — Startup checks ensure every prompt declares and contains the inputs needed at render time. It lives in `load_prompt_registry()` in `backend/app/services/prompt_registry.py`.
+- **Safe YAML loading** — `yaml.safe_load()` reads configuration without constructing arbitrary Python objects from YAML tags. It lives in `load_prompt_registry()`.
+- **Restart-based caching** — Loading prompts once makes every request in a running deployment use consistent configuration; edits take effect after restart. It is implemented by `load_prompt_registry()` with `lru_cache`.
+- **Rollback** — Keeping inactive versions allows an earlier known prompt to be restored by changing only `active_version`. Retained versions live under each family's `versions` mapping in `backend/config/prompts.yaml`.
+
+## Phase 5 — Golden Evaluation Dataset
+
+- **Golden dataset** — A reviewed set of questions with expected answers provides a stable quality benchmark across pipeline changes. It lives in `eval/golden_dataset.jsonl`.
+- **Evaluation fixture** — A fixed, publishable source document makes evaluation reproducible and keeps expected page evidence stable. The three synthetic PDFs live in `eval/fixtures/`.
+- **Factual case** — A question tests direct retrieval of a stated fact, identifier, table value, or paraphrased detail. These records use `category: factual` in the golden dataset.
+- **Synthesis case** — A question requires combining evidence, often from multiple pages, rather than copying one isolated sentence. These records use `category: synthesis`.
+- **Unanswerable case** — A plausible question whose answer is absent tests whether the system abstains instead of inventing information. These records use `category: unanswerable`, `answerable: false`, and an empty `source_pages` list.
+- **Page-grounded reference** — `source_pages` records the 1-indexed PDF pages required to support an expected answer. Fixture and page invariants are checked in `backend/tests/test_golden_dataset.py`.
+- **Corpus balance** — Equal per-document category counts prevent one document structure from dominating aggregate results. The corpus contains 50 cases per PDF and 150 total.
+
+## Phase 6 — Offline Faithfulness Evaluation
+
+- **Faithfulness** — A generated answer is faithful when every factual claim is supported by its retrieved context, regardless of whether it fully answers the question. It is judged by `judge_faithfulness()` in `backend/app/services/faithfulness_service.py`.
+- **LLM-as-judge** — A separate instruction-following model evaluates generated output using a strict rubric when deterministic string checks cannot measure semantic support. The selected model comes from `HF_JUDGE_MODEL`.
+- **Judge JSON contract** — Requiring `score`, `verdict`, and `reason` turns model output into validated data rather than free-form prose. Validation lives in `parse_judgment()`.
+- **Parse-only retry** — One retry repairs malformed judge JSON, while low scores and provider failures are never retried. The boundary lives in `judge_faithfulness()`.
+- **In-process API evaluation** — FastAPI `TestClient` exercises real upload and chat routes without starting a separate web server. The orchestration lives in `eval/run_eval.py`.
+- **Retrieved-page recall** — The fraction of expected evidence pages represented among returned sources measures retrieval coverage separately from answer faithfulness. It is calculated by `calculate_page_recall()`.
+- **Abstention error** — Refusing an answerable question is safe but unhelpful, so it is recorded separately from hallucinating an answer to an unanswerable question. Both flags are produced by `evaluate_case()`.
+- **Durable checkpoint** — Appending and syncing each JSONL result preserves completed cases when a later provider call fails. Checkpoint writing lives in `append_result()` and `write_summary()`.
+- **Prompt-version traceability** — Saving both answer and judge prompt versions makes an evaluation result reproducible across prompt changes. These fields are stored in every completed result.
+
+## Phase 7 — CI Quality Gate
+
+- **Balanced evaluation sample** — Taking the same number of cases from every fixture/category combination prevents a quick PR check from overrepresenting one document or question type. It lives in `filter_records()` in `eval/run_eval.py`.
+- **Quality gate** — A deterministic policy converts evaluation output into pass/fail only after checking completion, errors, and the configured threshold. It lives in `check_quality()` in `eval/check_quality_gate.py` and `eval/eval_config.yaml`.
+- **Provisional threshold** — An initial boundary can wire CI before a baseline exists, but must be recalibrated from a full run and score distribution. The current `0.80` minimum lives in `eval/eval_config.yaml`.
+- **Trusted pull request** — A same-repository branch can use encrypted repository secrets, while forked code cannot. This routing lives in `.github/workflows/eval.yml`.
+- **Workflow artifact** — Persisted results make a failed quality run inspectable after its runner stops. The unconditional upload step lives in `.github/workflows/eval.yml`.
+- **Manual dispatch** — A user-triggered workflow runs the slower full benchmark without charging that cost to every pull request. It is configured by `workflow_dispatch` in `.github/workflows/eval.yml`.

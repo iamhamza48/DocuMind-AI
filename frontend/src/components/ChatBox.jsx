@@ -6,6 +6,7 @@ function ChatBox({ onAnswer, selectedDocument }) {
   const [answer, setAnswer] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [citationValidation, setCitationValidation] = useState(null);
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -24,6 +25,7 @@ function ChatBox({ onAnswer, selectedDocument }) {
     setLoading(true);
     setError("");
     setAnswer("");
+    setCitationValidation(null);
     onAnswer([]);
 
     try {
@@ -32,6 +34,7 @@ function ChatBox({ onAnswer, selectedDocument }) {
         selectedDocument.document_id,
       );
       setAnswer(data.answer);
+      setCitationValidation(data.citation_validation || null);
       onAnswer(data.sources || []);
     } catch (err) {
       setError(err.message);
@@ -91,7 +94,18 @@ function ChatBox({ onAnswer, selectedDocument }) {
             <div className="h-3 w-2/3 rounded bg-slate-200" />
           </div>
         ) : answer ? (
-          <p className="whitespace-pre-wrap leading-7 text-slate-700">{answer}</p>
+          <div>
+            <p className="whitespace-pre-wrap leading-7 text-slate-700">{answer}</p>
+            {citationValidation && (
+              <p className={`mt-3 text-sm font-medium ${
+                citationValidation.valid ? "text-emerald-700" : "text-amber-700"
+              }`}>
+                {citationValidation.valid
+                  ? `Citations validated: ${citationValidation.cited_tags.join(", ") || "safe abstention"}`
+                  : `Answer rejected: ${citationValidation.invalid_tags.length} invalid citation(s), ${citationValidation.uncited_claims.length} uncited claim(s).`}
+              </p>
+            )}
+          </div>
         ) : (
           <p className="text-sm text-slate-400">Your answer will appear here.</p>
         )}

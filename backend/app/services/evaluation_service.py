@@ -2,6 +2,11 @@ from app.services.embedding_service import create_embedding
 from app.services.reranker_service import search_reranked_chunks
 from app.services.llm_service import generate_answer
 from app.core.config import settings
+from app.services.citation_service import (
+    enforce_citations,
+    label_source_chunks,
+    validate_citations
+)
 
 def evaluate_retrieval(
     test_cases: list,
@@ -23,7 +28,7 @@ def evaluate_retrieval(
             document_id=document_id,
             top_k=top_k
         )
-        retrieved_chunks = retrieval.chunks
+        retrieved_chunks = label_source_chunks(retrieval.chunks)
 
         retrieved_pages = [
             chunk["page_number"]
@@ -39,6 +44,7 @@ def evaluate_retrieval(
 
         for chunk in retrieved_chunks:
             formatted_chunks.append({
+                "source_tag": chunk["source_tag"],
                 "page_number": chunk["page_number"],
                 "file_name": chunk["file_name"],
                 "chunk_index": chunk["chunk_index"],
@@ -106,12 +112,17 @@ def evaluate_answer_groundedness(
         document_id=document_id,
         top_k=top_k
     )
-    retrieved_chunks = retrieval.chunks
+    retrieved_chunks = label_source_chunks(retrieval.chunks)
 
-    answer = generate_answer(
+    generation = generate_answer(
         question=question,
         retrieved_chunks=retrieved_chunks
     )
+    citation_validation = validate_citations(
+        answer=generation.answer,
+        source_chunks=retrieved_chunks
+    )
+    answer = enforce_citations(generation.answer, citation_validation)
 
     context = " ".join(
         chunk["chunk_text"]
@@ -128,7 +139,9 @@ def evaluate_answer_groundedness(
     return {
         "question": question,
         "answer": answer,
+        "prompt_version": generation.prompt_version,
         "reranker_applied": retrieval.applied,
+        "citation_validation": citation_validation.to_dict(),
         "groundedness_score": groundedness_score,
         "possible_hallucination": possible_hallucination,
         "retrieved_context_preview": context[:500],

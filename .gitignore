@@ -17,3 +17,7 @@ backend/data/chroma_db/
 # Frontend dependencies and build output
 frontend/node_modules/
 frontend/dist/
+
+# Timestamped evaluation output is reproducible and should not be committed.
+eval/results/*
+!eval/results/.gitkeep

@@ -1,6 +1,21 @@
+import logging
+from typing import NamedTuple
+
 from huggingface_hub import InferenceClient
 
 from app.core.config import settings
+from app.services.citation_service import NOT_FOUND_RESPONSE
+from app.services.prompt_registry import get_prompt
+
+
+logger = logging.getLogger(__name__)
+# Prompt versions are operational diagnostics, so keep them visible at INFO.
+logger.setLevel(logging.INFO)
+
+
+class GeneratedAnswer(NamedTuple):
+    answer: str
+    prompt_version: str
 
 
 if not settings.HF_TOKEN:
@@ -15,10 +30,11 @@ client = InferenceClient(
 def build_context(retrieved_chunks: list) -> str:
     context_parts = []
 
-    for index, chunk in enumerate(retrieved_chunks, start=1):
+    for chunk in retrieved_chunks:
+        source_tag = chunk["source_tag"]
         context_parts.append(
             f"""
-Source {index}
+Source [{source_tag}]
 Document ID: {chunk.get("document_id", "unknown")}
 File: {chunk["file_name"]}
 Page: {chunk["page_number"]}
@@ -30,28 +46,18 @@ Text:
     return "\n".join(context_parts)
 
 
-def generate_answer(question: str, retrieved_chunks: list) -> str:
+def generate_answer(question: str, retrieved_chunks: list) -> GeneratedAnswer:
     context = build_context(retrieved_chunks)
-
-    prompt = f"""
-You are DocuMind AI, a PDF question-answering assistant.
-
-Rules:
-1. Answer only using the provided context.
-2. If the answer is not present in the context, say:
-   "I could not find this information in the uploaded document."
-3. Do not invent facts.
-4. Keep the answer clear and concise.
-5. Mention source page numbers when useful.
-
-Context:
-{context}
-
-Question:
-{question}
-
-Answer:
-"""
+    prompt_template = get_prompt("answer")
+    prompt = prompt_template.render(
+        context=context,
+        question=question,
+        not_found_response=NOT_FOUND_RESPONSE
+    )
+    logger.info(
+        "Generating answer with prompt_version=%s",
+        prompt_template.qualified_version
+    )
 
     completion = client.chat.completions.create(
         model=settings.HF_LLM_MODEL,
@@ -65,4 +71,7 @@ Answer:
         temperature=0.2
     )
 
-    return completion.choices[0].message.content
+    return GeneratedAnswer(
+        answer=completion.choices[0].message.content,
+        prompt_version=prompt_template.qualified_version
+    )

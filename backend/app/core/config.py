@@ -24,6 +24,9 @@ class Settings:
         "openai/gpt-oss-120b:fastest"
     )
 
+    # Chat does not need a judge; the offline runner validates this separately.
+    HF_JUDGE_MODEL: str | None = os.getenv("HF_JUDGE_MODEL")
+
     HF_RERANKER_MODEL: str = os.getenv(
         "HF_RERANKER_MODEL",
         "cross-encoder/ms-marco-MiniLM-L6-v2"

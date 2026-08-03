@@ -9,10 +9,14 @@ DocuMind AI is a full-stack, retrieval-augmented generation (RAG) application fo
 - Hugging Face embedding generation
 - Document-scoped hybrid retrieval with ChromaDB, BM25, and RRF
 - Cross-encoder reranking with hybrid fallback on model failure
+- Deterministic source tags and fail-closed citation enforcement
+- Versioned, startup-validated prompts with per-request version logging
 - Context-grounded answers from a hosted language model
 - Source passages, page numbers, and hybrid retrieval ranks
 - Vector database statistics
 - Retrieval and answer evaluation endpoints
+- A 150-case, page-grounded golden evaluation corpus
+- Offline faithfulness evaluation with durable per-case checkpoints
 - Responsive React and Tailwind CSS interface
 - Loading, success, and error states
 
@@ -26,6 +30,8 @@ DocuMind AI is a full-stack, retrieval-augmented generation (RAG) application fo
 - Hugging Face Inference API for embeddings and answer generation
 - ChromaDB for local vector storage
 - Sentence Transformers for local cross-encoder reranking
+- PyYAML for safe prompt configuration loading
+- HTTPX/FastAPI TestClient for in-process production-route evaluation
 
 ### Frontend
 
@@ -51,8 +57,10 @@ Question
     -> BM25 retrieves keyword candidates from that document
     -> Reciprocal Rank Fusion combines both ranked lists
     -> A local cross-encoder reranks the top hybrid candidates
-    -> The final highest-scoring chunks become the LLM context
-    -> The LLM generates a grounded answer
+    -> The final chunks receive stable source tags and become LLM context
+    -> The LLM generates an answer with citations such as [S1]
+    -> The backend validates tags and rejects incompletely cited answers
+    -> The response and server log record the active prompt version
     -> React displays the answer and sources
 ```
 
@@ -68,6 +76,7 @@ DocuMind AI/
 |   |   |-- services/     # PDF, chunking, embedding, RAG, and evaluation logic
 |   |   `-- main.py       # FastAPI application entry point
 |   |-- data/             # Local uploads and ChromaDB data (not committed)
+|   |-- config/           # Versioned prompt configuration
 |   |-- .env.example
 |   |-- .python-version
 |   `-- requirements.txt
@@ -78,6 +87,14 @@ DocuMind AI/
 |   |   `-- App.jsx
 |   |-- .env.example
 |   `-- package.json
+|-- eval/
+|   |-- fixtures/         # Three original, non-confidential benchmark PDFs
+|   |-- golden_dataset.jsonl
+|   |-- eval_config.yaml  # Provisional CI threshold and PR sample size
+|   |-- run_eval.py       # Production-route batch evaluator
+|   |-- check_quality_gate.py
+|   `-- README.md         # Corpus schema, contents, and licensing
+|-- .github/workflows/eval.yml
 |-- .gitignore
 `-- README.md
 ```
@@ -126,6 +143,7 @@ The Vite development server normally runs at `http://localhost:5173`.
 | `HF_TOKEN` | Secret Hugging Face API token | `your_hugging_face_token_here` |
 | `HF_EMBEDDING_MODEL` | Embedding model identifier | `sentence-transformers/all-MiniLM-L6-v2` |
 | `HF_LLM_MODEL` | Answer-generation model identifier | `openai/gpt-oss-120b:fastest` |
+| `HF_JUDGE_MODEL` | Required only by offline faithfulness evaluation | `Qwen/Qwen2.5-7B-Instruct` |
 | `HF_RERANKER_MODEL` | Local cross-encoder model identifier | `cross-encoder/ms-marco-MiniLM-L6-v2` |
 | `RERANKER_CANDIDATE_K` | Hybrid candidates sent to the reranker | `20` |
 | `RERANKER_FINAL_K` | Default chunks returned after reranking | `3` |
@@ -155,6 +173,86 @@ Only variables prefixed with `VITE_` are exposed to frontend code. Never place `
 Refer to `/docs` for the current request and response schemas.
 Chat and evaluation request bodies must include the `document_id` returned by
 `POST /documents/upload`.
+The chat answer response includes `citation_validation` diagnostics. A valid
+safe abstention may have no cited tags because it makes no factual claim.
+Chat and answer-evaluation responses also include a fully qualified
+`prompt_version`, such as `answer.v1`.
+
+## Prompt versions
+
+Prompt families live in `backend/config/prompts.yaml`. To change an answer
+prompt, copy the current entry to a new version such as `v2`, edit that copy,
+and set the answer family's `active_version` to `v2`; keep `v1` for rollback
+and comparison. The backend validates every version at startup and caches the
+registry, so restart the backend after any prompt-file change.
+
+## Golden evaluation corpus
+
+`eval/golden_dataset.jsonl` contains 150 cases across three fully fictional,
+license-safe PDFs: an expedition report, an API reference, and an annual report.
+Each PDF has 30 factual, 10 synthesis, and 10 unanswerable questions. Answerable
+records identify every required 1-indexed `source_pages` value; unanswerable
+records use an empty page list. See `eval/README.md` for the complete schema and
+corpus design.
+
+Validate fixture references and dataset invariants from `backend/` with:
+
+```powershell
+.\venv\Scripts\python.exe -m unittest discover -s tests -p "test_golden_dataset.py" -v
+```
+
+## Offline faithfulness evaluation
+
+The evaluator runs the real upload and chat routes in-process, so no separate
+Uvicorn server is needed. It still calls Hugging Face for embeddings, answers,
+and judging; "offline" means batch evaluation outside the web UI, not network-free.
+Set `HF_JUDGE_MODEL=Qwen/Qwen2.5-7B-Instruct` in `backend/.env`, then start with
+one case from the project root:
+
+```powershell
+.\backend\venv\Scripts\python.exe .\eval\run_eval.py --limit 1
+```
+
+Useful filters can be combined:
+
+```powershell
+.\backend\venv\Scripts\python.exe .\eval\run_eval.py --fixture pdf2_api_reference --category synthesis --limit 3
+.\backend\venv\Scripts\python.exe .\eval\run_eval.py
+```
+
+Timestamped summaries and per-question JSONL files are written to
+`eval/results/`. Each completed row is flushed immediately; a provider failure
+leaves a `.partial.json` summary and stops without discarding earlier cases.
+A full run performs roughly 150 answer calls and 150 judge calls, in addition to
+embedding and reranking. Because fixtures use the real upload route, local
+ignored upload/Chroma data grows with each run; CI uses a fresh workspace.
+
+## Pull-request quality gate
+
+Add `HF_TOKEN` under **Repository settings > Secrets and variables > Actions** as
+an encrypted repository secret. Do not commit the token or define it as a plain
+workflow variable. The judge model is the non-secret workflow value
+`HF_JUDGE_MODEL=Qwen/Qwen2.5-7B-Instruct`.
+
+Trusted pull requests evaluate a deterministic, balanced 18-case sample: two
+cases from every fixture/category combination. CI requires a completed run, zero
+provider/parsing/evaluation errors, and mean faithfulness of at least `0.80`.
+This threshold is provisional because no full Phase 6 baseline exists yet; after
+the first successful 150-case run, review it against the measured mean and score
+distribution before treating it as stable.
+
+Run all 150 cases from **Actions > RAG quality gate > Run workflow**. Every
+trusted run uploads summaries and per-question JSONL under a
+`rag-evaluation-<run-id>` artifact, even on failure. Forked pull requests never
+receive `HF_TOKEN`; they still run mocked backend tests and the frontend build,
+then clearly report that live evaluation was skipped. Keep this workflow on
+`pull_request`, not `pull_request_target`, to protect the fork trust boundary.
+
+After the workflow has run once, add a branch ruleset for the protected branch
+and require both `Unit tests and frontend build` and `Trusted RAG evaluation`.
+The first check protects every PR from ordinary test/build failures; the second
+enforces live quality on trusted PRs and reports success when its job is
+conditionally skipped for a fork.
 
 ## Running locally
 
@@ -243,6 +341,9 @@ Do not use a wildcard origin together with credential support. CORS controls bro
 - Answer quality depends on PDF text quality, chunking, retrieval, and model availability.
 - Local reranking adds memory use and first-query model-download latency; failures
   fall back to the hybrid rank rather than failing chat.
+- Citation enforcement checks that claims contain valid returned source tags; it
+  does not yet prove that the cited passage semantically supports each claim.
+- Prompt changes require a backend restart because validated prompts are cached.
 - Scanned PDFs require OCR, which is not currently included.
 
 ## Future improvements

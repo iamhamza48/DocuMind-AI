@@ -2,6 +2,7 @@ from pydantic import BaseModel, Field
 from typing import List
 
 from app.core.config import settings
+from app.schemas.chat_schema import CitationValidationResult
 
 
 class RetrievalTestCase(BaseModel):
@@ -32,6 +33,7 @@ class RetrievalEvaluationRequest(BaseModel):
 
 
 class RetrievedEvaluationChunk(BaseModel):
+    source_tag: str
     page_number: int
     file_name: str
     chunk_index: int
@@ -82,7 +84,9 @@ class AnswerEvaluationRequest(BaseModel):
 class AnswerEvaluationResponse(BaseModel):
     question: str
     answer: str
+    prompt_version: str
     reranker_applied: bool
+    citation_validation: CitationValidationResult
     groundedness_score: float
     possible_hallucination: bool
     retrieved_context_preview: str

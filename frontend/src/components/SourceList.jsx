@@ -23,6 +23,9 @@ function SourceList({ sources }) {
               className="rounded-xl border border-slate-200 p-4"
             >
               <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
+                <span className="rounded bg-slate-900 px-2 py-1 font-semibold text-white">
+                  [{source.source_tag}]
+                </span>
                 <span className="font-semibold text-slate-700">{source.file_name}</span>
                 <span className="rounded-full bg-blue-50 px-2 py-1 text-blue-700">
                   Page {source.page_number}

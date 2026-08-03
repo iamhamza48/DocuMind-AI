@@ -7,8 +7,10 @@ from app.api.routes_documents import router as documents_router
 from app.api.routes_embeddings import router as embeddings_router
 from app.api.routes_chat import router as chat_router
 from app.api.routes_evaluation import router as evaluation_router
+from app.services.prompt_registry import validate_prompt_registry
 
 
+validate_prompt_registry()
 app = FastAPI(title="DocuMind AI")
 
 app.add_middleware(

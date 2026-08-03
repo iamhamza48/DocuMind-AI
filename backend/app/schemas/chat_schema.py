@@ -46,6 +46,7 @@ class RetrieveRequest(BaseModel):
 
 
 class RetrievedChunk(BaseModel):
+    source_tag: str
     chunk_id: str
     chunk_text: str
     document_id: str | None = None
@@ -89,8 +90,17 @@ class AskRequest(BaseModel):
     )
 
 
+class CitationValidationResult(BaseModel):
+    valid: bool
+    cited_tags: List[str]
+    invalid_tags: List[str]
+    uncited_claims: List[str]
+
+
 class AskResponse(BaseModel):
     question: str
     answer: str
+    prompt_version: str
     reranker_applied: bool
+    citation_validation: CitationValidationResult
     sources: List[RetrievedChunk]

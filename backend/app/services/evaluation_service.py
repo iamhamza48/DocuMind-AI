@@ -1,8 +1,13 @@
 from app.services.embedding_service import create_embedding
-from app.services.vector_store_service import search_similar_chunks
+from app.services.reranker_service import search_reranked_chunks
 from app.services.llm_service import generate_answer
+from app.core.config import settings
 
-def evaluate_retrieval(test_cases: list, top_k: int = 3):
+def evaluate_retrieval(
+    test_cases: list,
+    document_id: str,
+    top_k: int = settings.RERANKER_FINAL_K
+):
     results = []
     passed_tests = 0
 
@@ -12,10 +17,13 @@ def evaluate_retrieval(test_cases: list, top_k: int = 3):
 
         question_embedding = create_embedding(question)
 
-        retrieved_chunks = search_similar_chunks(
+        retrieval = search_reranked_chunks(
+            question=question,
             question_embedding=question_embedding,
+            document_id=document_id,
             top_k=top_k
         )
+        retrieved_chunks = retrieval.chunks
 
         retrieved_pages = [
             chunk["page_number"]
@@ -35,6 +43,12 @@ def evaluate_retrieval(test_cases: list, top_k: int = 3):
                 "file_name": chunk["file_name"],
                 "chunk_index": chunk["chunk_index"],
                 "distance": chunk["distance"],
+                "bm25_score": chunk["bm25_score"],
+                "vector_rank": chunk["vector_rank"],
+                "bm25_rank": chunk["bm25_rank"],
+                "rrf_score": chunk["rrf_score"],
+                "reranker_score": chunk["reranker_score"],
+                "reranker_rank": chunk["reranker_rank"],
                 "chunk_preview": chunk["chunk_text"][:200]
             })
 
@@ -43,6 +57,7 @@ def evaluate_retrieval(test_cases: list, top_k: int = 3):
             "expected_page": expected_page,
             "retrieved_pages": retrieved_pages,
             "passed": passed,
+            "reranker_applied": retrieval.applied,
             "retrieved_chunks": formatted_chunks
         })
 
@@ -78,13 +93,20 @@ def calculate_groundedness_score(answer: str, context: str) -> float:
     return round(score * 100, 2)
 
 
-def evaluate_answer_groundedness(question: str, top_k: int = 3):
+def evaluate_answer_groundedness(
+    question: str,
+    document_id: str,
+    top_k: int = settings.RERANKER_FINAL_K
+):
     question_embedding = create_embedding(question)
 
-    retrieved_chunks = search_similar_chunks(
+    retrieval = search_reranked_chunks(
+        question=question,
         question_embedding=question_embedding,
+        document_id=document_id,
         top_k=top_k
     )
+    retrieved_chunks = retrieval.chunks
 
     answer = generate_answer(
         question=question,
@@ -106,6 +128,7 @@ def evaluate_answer_groundedness(question: str, top_k: int = 3):
     return {
         "question": question,
         "answer": answer,
+        "reranker_applied": retrieval.applied,
         "groundedness_score": groundedness_score,
         "possible_hallucination": possible_hallucination,
         "retrieved_context_preview": context[:500],

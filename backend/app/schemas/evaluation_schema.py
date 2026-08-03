@@ -1,6 +1,8 @@
 from pydantic import BaseModel, Field
 from typing import List
 
+from app.core.config import settings
+
 
 class RetrievalTestCase(BaseModel):
     question: str = Field(
@@ -15,9 +17,14 @@ class RetrievalTestCase(BaseModel):
 
 
 class RetrievalEvaluationRequest(BaseModel):
+    document_id: str = Field(
+        min_length=1,
+        max_length=100,
+        description="ID of the PDF evaluated by every test case in this batch"
+    )
     test_cases: List[RetrievalTestCase]
     top_k: int = Field(
-        default=3,
+        default=settings.RERANKER_FINAL_K,
         ge=1,
         le=5,
         description="Number of chunks retrieved for each question"
@@ -28,7 +35,13 @@ class RetrievedEvaluationChunk(BaseModel):
     page_number: int
     file_name: str
     chunk_index: int
-    distance: float
+    distance: float | None = None
+    bm25_score: float | None = None
+    vector_rank: int | None = None
+    bm25_rank: int | None = None
+    rrf_score: float
+    reranker_score: float | None = None
+    reranker_rank: int | None = None
     chunk_preview: str
 
 
@@ -37,6 +50,7 @@ class RetrievalEvaluationResult(BaseModel):
     expected_page: int
     retrieved_pages: List[int]
     passed: bool
+    reranker_applied: bool
     retrieved_chunks: List[RetrievedEvaluationChunk]
 
 
@@ -49,13 +63,18 @@ class RetrievalEvaluationResponse(BaseModel):
     
 
 class AnswerEvaluationRequest(BaseModel):
+    document_id: str = Field(
+        min_length=1,
+        max_length=100,
+        description="ID of the PDF used to retrieve answer context"
+    )
     question: str = Field(
         min_length=3,
         max_length=500,
         description="Question to answer and evaluate"
     )
     top_k: int = Field(
-        default=3,
+        default=settings.RERANKER_FINAL_K,
         ge=1,
         le=5,
         description="Number of chunks used for answer generation"
@@ -63,6 +82,7 @@ class AnswerEvaluationRequest(BaseModel):
 class AnswerEvaluationResponse(BaseModel):
     question: str
     answer: str
+    reranker_applied: bool
     groundedness_score: float
     possible_hallucination: bool
     retrieved_context_preview: str

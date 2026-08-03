@@ -6,9 +6,12 @@ import StatsBox from "./components/StatsBox";
 
 function App() {
   const [sources, setSources] = useState([]);
+  const [selectedDocument, setSelectedDocument] = useState(null);
   const [statsRefreshKey, setStatsRefreshKey] = useState(0);
 
-  function handleUploadComplete() {
+  function handleUploadComplete(uploadResult) {
+    setSelectedDocument(uploadResult);
+    setSources([]);
     setStatsRefreshKey((currentKey) => currentKey + 1);
   }
 
@@ -44,7 +47,10 @@ function App() {
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
           <div className="space-y-6">
             <PdfUpload onUploadComplete={handleUploadComplete} />
-            <ChatBox onAnswer={setSources} />
+            <ChatBox
+              onAnswer={setSources}
+              selectedDocument={selectedDocument}
+            />
             <SourceList sources={sources} />
           </div>
           <aside className="lg:sticky lg:top-6">

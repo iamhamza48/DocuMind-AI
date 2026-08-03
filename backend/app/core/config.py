@@ -24,6 +24,17 @@ class Settings:
         "openai/gpt-oss-120b:fastest"
     )
 
+    HF_RERANKER_MODEL: str = os.getenv(
+        "HF_RERANKER_MODEL",
+        "cross-encoder/ms-marco-MiniLM-L6-v2"
+    )
+    RERANKER_CANDIDATE_K: int = int(
+        os.getenv("RERANKER_CANDIDATE_K", "20")
+    )
+    RERANKER_FINAL_K: int = int(
+        os.getenv("RERANKER_FINAL_K", "3")
+    )
+
     ALLOWED_ORIGINS: list[str] = parse_allowed_origins(
         os.getenv(
             "ALLOWED_ORIGINS",
@@ -37,3 +48,10 @@ class Settings:
 
 
 settings = Settings()
+
+if settings.RERANKER_CANDIDATE_K < 1:
+    raise ValueError("RERANKER_CANDIDATE_K must be at least 1")
+if not 1 <= settings.RERANKER_FINAL_K <= 5:
+    raise ValueError("RERANKER_FINAL_K must be between 1 and 5")
+if settings.RERANKER_FINAL_K > settings.RERANKER_CANDIDATE_K:
+    raise ValueError("RERANKER_FINAL_K cannot exceed RERANKER_CANDIDATE_K")

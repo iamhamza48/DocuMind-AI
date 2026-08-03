@@ -43,7 +43,9 @@ function PdfUpload({ onUploadComplete }) {
       setResult(data);
       setFile(null);
       inputRef.current.value = "";
-      onUploadComplete();
+      // The parent needs the generated document ID so chat requests can be
+      // scoped to this upload instead of relying on backend global state.
+      onUploadComplete(data);
     } catch (err) {
       setError(err.message);
     } finally {

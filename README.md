@@ -7,9 +7,10 @@ DocuMind AI is a full-stack, retrieval-augmented generation (RAG) application fo
 - PDF upload and text extraction
 - Page-aware text chunking
 - Hugging Face embedding generation
-- Semantic retrieval with ChromaDB
+- Document-scoped hybrid retrieval with ChromaDB, BM25, and RRF
+- Cross-encoder reranking with hybrid fallback on model failure
 - Context-grounded answers from a hosted language model
-- Source passages, page numbers, and retrieval distances
+- Source passages, page numbers, and hybrid retrieval ranks
 - Vector database statistics
 - Retrieval and answer evaluation endpoints
 - Responsive React and Tailwind CSS interface
@@ -24,6 +25,7 @@ DocuMind AI is a full-stack, retrieval-augmented generation (RAG) application fo
 - PyMuPDF for PDF text extraction
 - Hugging Face Inference API for embeddings and answer generation
 - ChromaDB for local vector storage
+- Sentence Transformers for local cross-encoder reranking
 
 ### Frontend
 
@@ -43,9 +45,13 @@ PDF upload
     -> ChromaDB stores chunks, metadata, and vectors
 
 Question
+    -> Frontend sends the selected upload's document ID
     -> Hugging Face creates a question embedding
-    -> ChromaDB retrieves the nearest chunks
-    -> Retrieved chunks become the LLM context
+    -> ChromaDB retrieves semantic candidates from that document
+    -> BM25 retrieves keyword candidates from that document
+    -> Reciprocal Rank Fusion combines both ranked lists
+    -> A local cross-encoder reranks the top hybrid candidates
+    -> The final highest-scoring chunks become the LLM context
     -> The LLM generates a grounded answer
     -> React displays the answer and sources
 ```
@@ -120,6 +126,9 @@ The Vite development server normally runs at `http://localhost:5173`.
 | `HF_TOKEN` | Secret Hugging Face API token | `your_hugging_face_token_here` |
 | `HF_EMBEDDING_MODEL` | Embedding model identifier | `sentence-transformers/all-MiniLM-L6-v2` |
 | `HF_LLM_MODEL` | Answer-generation model identifier | `openai/gpt-oss-120b:fastest` |
+| `HF_RERANKER_MODEL` | Local cross-encoder model identifier | `cross-encoder/ms-marco-MiniLM-L6-v2` |
+| `RERANKER_CANDIDATE_K` | Hybrid candidates sent to the reranker | `20` |
+| `RERANKER_FINAL_K` | Default chunks returned after reranking | `3` |
 | `ALLOWED_ORIGINS` | Comma-separated frontend origins permitted by CORS | `http://localhost:5173,http://127.0.0.1:5173` |
 
 ### Frontend (`frontend/.env`)
@@ -144,6 +153,8 @@ Only variables prefixed with `VITE_` are exposed to frontend code. Never place `
 | `POST` | `/evaluation/answer` | Evaluate a generated answer |
 
 Refer to `/docs` for the current request and response schemas.
+Chat and evaluation request bodies must include the `document_id` returned by
+`POST /documents/upload`.
 
 ## Running locally
 
@@ -174,6 +185,9 @@ Configure these Render environment variables:
 HF_TOKEN=your-secret-token
 HF_EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
 HF_LLM_MODEL=openai/gpt-oss-120b:fastest
+HF_RERANKER_MODEL=cross-encoder/ms-marco-MiniLM-L6-v2
+RERANKER_CANDIDATE_K=20
+RERANKER_FINAL_K=3
 ALLOWED_ORIGINS=https://your-vercel-frontend.vercel.app
 PYTHON_VERSION=3.11.9
 ```
@@ -221,12 +235,14 @@ Do not use a wildcard origin together with credential support. CORS controls bro
 
 ## Limitations
 
-- All uploaded documents currently share one ChromaDB collection.
-- Retrieval is not yet filtered by a selected document or user.
+- All uploaded documents share one ChromaDB collection, with retrieval filtered
+  by the selected document ID.
 - The app has no authentication, authorization, rate limiting, or upload-size limit.
 - Re-uploading the same PDF creates another set of vectors.
 - Local PDF and ChromaDB storage requires a persistent disk in deployment.
 - Answer quality depends on PDF text quality, chunking, retrieval, and model availability.
+- Local reranking adds memory use and first-query model-download latency; failures
+  fall back to the hybrid rank rather than failing chat.
 - Scanned PDFs require OCR, which is not currently included.
 
 ## Future improvements

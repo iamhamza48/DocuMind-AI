@@ -7,10 +7,8 @@ from app.schemas.chat_schema import (
     AskResponse
 )
 from app.services.embedding_service import create_embedding
-from app.services.vector_store_service import (
-    search_similar_chunks,
-    get_collection_count
-)
+from app.services.vector_store_service import get_document_chunk_count
+from app.services.reranker_service import search_reranked_chunks
 from app.services.llm_service import generate_answer
 
 
@@ -22,10 +20,10 @@ router = APIRouter(
 
 @router.post("/retrieve-preview", response_model=RetrieveResponse)
 def retrieve_preview(request: RetrieveRequest):
-    if get_collection_count() == 0:
+    if get_document_chunk_count(request.document_id) == 0:
         raise HTTPException(
             status_code=400,
-            detail="No document chunks found in vector database. Upload a PDF first."
+            detail="No chunks found for the selected PDF. Upload it again."
         )
 
     try:
@@ -37,29 +35,32 @@ def retrieve_preview(request: RetrieveRequest):
         )
 
     try:
-        results = search_similar_chunks(
+        retrieval = search_reranked_chunks(
+            question=request.question,
             question_embedding=question_embedding,
+            document_id=request.document_id,
             top_k=request.top_k
         )
     except Exception as error:
         raise HTTPException(
             status_code=500,
-            detail=f"Failed to retrieve chunks from vector database: {str(error)}"
+            detail=f"Failed to retrieve chunks with hybrid search: {str(error)}"
         )
 
     return {
         "question": request.question,
-        "result_count": len(results),
-        "results": results
+        "result_count": len(retrieval.chunks),
+        "reranker_applied": retrieval.applied,
+        "results": retrieval.chunks
     }
 
 
 @router.post("/ask", response_model=AskResponse)
 def ask_question(request: AskRequest):
-    if get_collection_count() == 0:
+    if get_document_chunk_count(request.document_id) == 0:
         raise HTTPException(
             status_code=400,
-            detail="No document chunks found in vector database. Upload a PDF first."
+            detail="No chunks found for the selected PDF. Upload it again."
         )
 
     try:
@@ -71,20 +72,22 @@ def ask_question(request: AskRequest):
         )
 
     try:
-        retrieved_chunks = search_similar_chunks(
+        retrieval = search_reranked_chunks(
+            question=request.question,
             question_embedding=question_embedding,
+            document_id=request.document_id,
             top_k=request.top_k
         )
     except Exception as error:
         raise HTTPException(
             status_code=500,
-            detail=f"Failed to retrieve chunks from vector database: {str(error)}"
+            detail=f"Failed to retrieve chunks with hybrid search: {str(error)}"
         )
 
     try:
         answer = generate_answer(
             question=request.question,
-            retrieved_chunks=retrieved_chunks
+            retrieved_chunks=retrieval.chunks
         )
     except Exception as error:
         raise HTTPException(
@@ -95,5 +98,6 @@ def ask_question(request: AskRequest):
     return {
         "question": request.question,
         "answer": answer,
-        "sources": retrieved_chunks
+        "reranker_applied": retrieval.applied,
+        "sources": retrieval.chunks
     }

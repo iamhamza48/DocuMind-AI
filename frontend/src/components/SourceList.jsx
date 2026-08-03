@@ -28,8 +28,21 @@ function SourceList({ sources }) {
                   Page {source.page_number}
                 </span>
                 <span className="text-slate-400">
-                  Distance: {Number(source.distance).toFixed(3)}
+                  RRF: {Number(source.rrf_score).toFixed(4)}
                 </span>
+                {source.vector_rank && (
+                  <span className="text-slate-400">Vector #{source.vector_rank}</span>
+                )}
+                {source.bm25_rank && (
+                  <span className="text-slate-400">BM25 #{source.bm25_rank}</span>
+                )}
+                {source.reranker_rank ? (
+                  <span className="font-medium text-emerald-700">
+                    Reranker #{source.reranker_rank} ({Number(source.reranker_score).toFixed(3)})
+                  </span>
+                ) : (
+                  <span className="font-medium text-amber-700">Hybrid fallback</span>
+                )}
               </div>
               <p className="text-sm leading-6 text-slate-600">{source.chunk_text}</p>
             </article>

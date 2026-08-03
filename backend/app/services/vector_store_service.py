@@ -47,21 +47,35 @@ def store_chunks_in_vector_db(
     }
 
 
-def search_similar_chunks(question_embedding: list, top_k: int = 3):
+def search_similar_chunks(
+    question_embedding: list,
+    document_id: str,
+    top_k: int = 3
+):
     results = collection.query(
         query_embeddings=[question_embedding],
         n_results=top_k,
+        # Filtering before ranking prevents chunks from unrelated PDFs from
+        # occupying the limited top-k result slots.
+        where={"document_id": document_id},
         include=["documents", "metadatas", "distances"]
     )
 
     documents = results["documents"][0]
+    chunk_ids = results["ids"][0]
     metadatas = results["metadatas"][0]
     distances = results["distances"][0]
 
     formatted_results = []
 
-    for document, metadata, distance in zip(documents, metadatas, distances):
+    for chunk_id, document, metadata, distance in zip(
+        chunk_ids,
+        documents,
+        metadatas,
+        distances
+    ):
         formatted_results.append({
+            "chunk_id": chunk_id,
             "chunk_text": document,
             "document_id": metadata.get("document_id"),
             "file_name": metadata["file_name"],
@@ -73,8 +87,43 @@ def search_similar_chunks(question_embedding: list, top_k: int = 3):
     return formatted_results
 
 
+def get_chunks_by_document(document_id: str):
+    results = collection.get(
+        where={"document_id": document_id},
+        include=["documents", "metadatas"]
+    )
+
+    chunks = []
+
+    for chunk_id, document, metadata in zip(
+        results["ids"],
+        results["documents"],
+        results["metadatas"]
+    ):
+        chunks.append({
+            "chunk_id": chunk_id,
+            "chunk_text": document,
+            "document_id": metadata.get("document_id"),
+            "file_name": metadata["file_name"],
+            "page_number": metadata["page_number"],
+            "chunk_index": metadata["chunk_index"]
+        })
+
+    # Chroma does not promise retrieval order, while deterministic ordering
+    # makes BM25 ranks and evaluation results reproducible.
+    return sorted(chunks, key=lambda chunk: chunk["chunk_index"])
+
+
 def get_collection_count():
     return collection.count()
+
+
+def get_document_chunk_count(document_id: str):
+    results = collection.get(
+        where={"document_id": document_id},
+        include=[]
+    )
+    return len(results["ids"])
 
 
 def get_vector_db_stats():

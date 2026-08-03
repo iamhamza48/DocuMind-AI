@@ -29,11 +29,19 @@ export async function uploadPdf(file) {
   return handleResponse(response);
 }
 
-export async function askQuestion(question, topK = 3) {
+export async function askQuestion(question, documentId, topK) {
+  const requestBody = {
+    document_id: documentId,
+    question,
+  };
+
+  // Omitting top_k lets the backend's configured final limit be authoritative.
+  if (topK !== undefined) requestBody.top_k = topK;
+
   const response = await fetch(`${API_BASE_URL}/chat/ask`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ question, top_k: topK }),
+    body: JSON.stringify(requestBody),
   });
 
   return handleResponse(response);

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { askQuestion } from "../api/documindApi";
 
-function ChatBox({ onAnswer }) {
+function ChatBox({ onAnswer, selectedDocument }) {
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
   const [loading, setLoading] = useState(false);
@@ -16,13 +16,21 @@ function ChatBox({ onAnswer }) {
       return;
     }
 
+    if (!selectedDocument) {
+      setError("Upload a PDF before asking a question.");
+      return;
+    }
+
     setLoading(true);
     setError("");
     setAnswer("");
     onAnswer([]);
 
     try {
-      const data = await askQuestion(trimmedQuestion);
+      const data = await askQuestion(
+        trimmedQuestion,
+        selectedDocument.document_id,
+      );
       setAnswer(data.answer);
       onAnswer(data.sources || []);
     } catch (err) {
@@ -53,12 +61,12 @@ function ChatBox({ onAnswer }) {
             value={question}
             onChange={(event) => setQuestion(event.target.value)}
             placeholder="What are the main points in this document?"
-            disabled={loading}
+            disabled={loading || !selectedDocument}
             className="min-w-0 flex-1 rounded-xl border border-slate-300 px-4 py-3 text-sm placeholder:text-slate-400 disabled:bg-slate-100"
           />
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || !selectedDocument}
             className="rounded-xl bg-navy px-6 py-3 text-sm font-semibold text-white transition hover:bg-blue-950 disabled:cursor-not-allowed disabled:bg-slate-400"
           >
             {loading ? "Thinking..." : "Ask question"}

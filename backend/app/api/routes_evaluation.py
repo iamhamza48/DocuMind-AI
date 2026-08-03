@@ -10,7 +10,7 @@ from app.services.evaluation_service import (
     evaluate_retrieval,
     evaluate_answer_groundedness
 )
-from app.services.vector_store_service import get_collection_count
+from app.services.vector_store_service import get_document_chunk_count
 
 
 router = APIRouter(
@@ -21,15 +21,16 @@ router = APIRouter(
 
 @router.post("/retrieval", response_model=RetrievalEvaluationResponse)
 def retrieval_evaluation(request: RetrievalEvaluationRequest):
-    if get_collection_count() == 0:
+    if get_document_chunk_count(request.document_id) == 0:
         raise HTTPException(
             status_code=400,
-            detail="No document chunks found in vector database. Upload a PDF first."
+            detail="No chunks found for the selected PDF. Upload it again."
         )
 
     try:
         evaluation_result = evaluate_retrieval(
             test_cases=request.test_cases,
+            document_id=request.document_id,
             top_k=request.top_k
         )
 
@@ -42,15 +43,16 @@ def retrieval_evaluation(request: RetrievalEvaluationRequest):
         )
 @router.post("/answer", response_model=AnswerEvaluationResponse)
 def answer_evaluation(request: AnswerEvaluationRequest):
-    if get_collection_count() == 0:
+    if get_document_chunk_count(request.document_id) == 0:
         raise HTTPException(
             status_code=400,
-            detail="No document chunks found in vector database. Upload a PDF first."
+            detail="No chunks found for the selected PDF. Upload it again."
         )
 
     try:
         evaluation_result = evaluate_answer_groundedness(
             question=request.question,
+            document_id=request.document_id,
             top_k=request.top_k
         )
 

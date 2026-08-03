@@ -19,6 +19,7 @@ from app.services.vector_store_service import (
     get_collection_count,
     get_vector_db_stats
 )
+from app.services.bm25_service import invalidate_bm25_index
 
 
 router = APIRouter(
@@ -77,6 +78,7 @@ async def upload_document(file: UploadFile = File(...)):
             file_name=original_file_name,
             embedded_chunks=embedded_chunks
         )
+        invalidate_bm25_index(document_id)
     except Exception as error:
         raise HTTPException(
             status_code=500,

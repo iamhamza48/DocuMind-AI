@@ -32,7 +32,9 @@ class FaithfulnessServiceTests(unittest.TestCase):
     def test_parser_rejects_extra_fields_and_old_verdicts(self):
         invalid_responses = [
             '{"score": 1, "verdict": "supported", "reason": "OK", "extra": true}',
-            '{"score": 1, "verdict": "pass", "reason": "Old contract"}'
+            '{"score": 1, "verdict": "pass", "reason": "Old contract"}',
+            '{"score": 1.1, "verdict": "supported", "reason": "Too high"}',
+            '{"score": 1, "verdict": "supported", "reason": "   "}'
         ]
 
         for response in invalid_responses:
@@ -63,6 +65,10 @@ class FaithfulnessServiceTests(unittest.TestCase):
             faithfulness_service.JUDGE_RESPONSE_FORMAT,
             call["response_format"]
         )
+        schema = call["response_format"]["json_schema"]["schema"]
+        self.assertEqual({"type": "number"}, schema["properties"]["score"])
+        self.assertEqual({"type": "string"}, schema["properties"]["reason"])
+        self.assertNotIn("additionalProperties", schema)
 
     def test_invalid_json_is_retried_exactly_once(self):
         client = Mock()
@@ -137,14 +143,15 @@ class FaithfulnessServiceTests(unittest.TestCase):
 
         client.chat.completions.create.assert_called_once()
 
-    def test_unsupported_response_format_has_a_capability_error(self):
+    def test_grammar_compilation_422_has_a_capability_error_without_retry(self):
         client = Mock()
         response = httpx.Response(
-            400,
+            422,
             request=httpx.Request("POST", "https://router.huggingface.co/v1/chat")
         )
         client.chat.completions.create.side_effect = HfHubHTTPError(
-            "Provider does not support response_format json_schema",
+            "Input validation error: grammar is not valid: "
+            "failed to compile grammar",
             response=response
         )
 

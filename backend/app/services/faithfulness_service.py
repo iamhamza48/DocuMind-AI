@@ -22,12 +22,11 @@ JUDGE_RESPONSE_FORMAT = {
         "schema": {
             "type": "object",
             "properties": {
-                "score": {"type": "number", "minimum": 0, "maximum": 1},
+                "score": {"type": "number"},
                 "verdict": {"type": "string", "enum": sorted(VERDICTS)},
-                "reason": {"type": "string", "minLength": 1}
+                "reason": {"type": "string"}
             },
-            "required": ["score", "verdict", "reason"],
-            "additionalProperties": False
+            "required": ["score", "verdict", "reason"]
         }
     }
 }
@@ -121,7 +120,12 @@ def _is_structured_output_capability_error(error: HfHubHTTPError) -> bool:
     status_code = getattr(getattr(error, "response", None), "status_code", None)
     detail = str(error).lower()
     capability_terms = (
-        "response_format", "json schema", "json_schema", "structured"
+        "response_format",
+        "json schema",
+        "json_schema",
+        "structured",
+        "grammar is not valid",
+        "failed to compile grammar"
     )
     return status_code in {400, 422} and any(
         term in detail for term in capability_terms

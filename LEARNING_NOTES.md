@@ -69,6 +69,7 @@
 - **Structured output** — Supplying a strict JSON Schema through `response_format` constrains the judge at generation time instead of relying only on prompt instructions. The schema lives in `JUDGE_RESPONSE_FORMAT` in `backend/app/services/faithfulness_service.py`.
 - **Provider-capability error** — A provider that rejects structured output is a configuration incompatibility, so it fails immediately instead of consuming a malformed-output retry. Detection lives in `_is_structured_output_capability_error()`.
 - **Safe raw-response logging** — Logging only invalid message content with escaped representation exposes formatting errors without recording the token, request, or complete provider response. It lives in `judge_faithfulness()`.
+- **Layered schema validation** — Provider-compatible grammar guarantees the basic JSON shape, while local validation enforces constraints that the provider cannot compile. Both layers live in `JUDGE_RESPONSE_FORMAT` and `parse_judgment()`.
 
 ## Phase 7 — CI Quality Gate
 

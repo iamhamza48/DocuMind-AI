@@ -229,6 +229,9 @@ counts toward `faithfulness_pass_rate`. Invalid raw message content is logged in
 escaped form, then retried exactly once. A provider that rejects structured
 output fails immediately with a capability error instead of falling back to
 unconstrained prose.
+The provider schema enforces structure, required fields, basic types, and the
+verdict enum. Local validation enforces the exact field set, score range, and
+non-empty reason because some provider grammar compilers reject those constraints.
 A full run performs roughly 150 answer calls and 150 judge calls, in addition to
 embedding and reranking. Because fixtures use the real upload route, local
 ignored upload/Chroma data grows with each run; CI uses a fresh workspace.

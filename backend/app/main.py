@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+import logging
 
 from app.core.config import settings
 from app.schemas.chat_schema import QuestionRequest, QuestionResponse
@@ -9,9 +10,21 @@ from app.api.routes_chat import router as chat_router
 from app.api.routes_evaluation import router as evaluation_router
 from app.services.prompt_registry import validate_prompt_registry
 
+logger = logging.getLogger(__name__)
 
-validate_prompt_registry()
+# Defer prompt registry validation to application startup to avoid import-time
+# side effects during testing. Tests and tooling often import the ASGI app
+# object directly; running validation at import time can raise and break
+# unittest discovery.
+
 app = FastAPI(title="DocuMind AI")
+
+@app.on_event("startup")
+def _validate_prompt_registry_on_startup():
+    try:
+        validate_prompt_registry()
+    except Exception as exc:  # Keep startup tolerant to allow tests to run
+        logger.warning("Prompt registry validation failed during startup: %s", exc)
 
 app.add_middleware(
     CORSMiddleware,

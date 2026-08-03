@@ -358,3 +358,5 @@ Do not use a wildcard origin together with credential support. CORS controls bro
 - Stream generated answers to the frontend
 - Add automated backend and frontend tests
 - Add chat history and richer evaluation reporting
+
+## CI workflow test.

@@ -2,7 +2,9 @@ import json
 import logging
 from dataclasses import dataclass
 from functools import lru_cache
+from urllib.parse import quote
 
+import httpx
 from huggingface_hub import InferenceClient
 from huggingface_hub.utils import HfHubHTTPError
 
@@ -147,6 +149,88 @@ def _safe_provider_detail(error: HfHubHTTPError) -> str:
     return " ".join(str(detail).split())[:500]
 
 
+def verify_structured_output_metadata() -> dict:
+    model = require_judge_model()
+    provider = require_judge_provider()
+    url = f"https://router.huggingface.co/v1/models/{quote(model, safe='/')}"
+    try:
+        response = httpx.get(url, timeout=15)
+        response.raise_for_status()
+        providers = response.json()["data"]["providers"]
+    except (httpx.HTTPError, KeyError, TypeError, ValueError) as error:
+        raise JudgeProviderCapabilityError(
+            f"Judge capability lookup failed: provider={provider}, "
+            f"model={model}, detail={str(error)[:500]}"
+        ) from error
+
+    provider_data = next(
+        (item for item in providers if item.get("provider") == provider),
+        None
+    )
+    supported = (
+        provider_data.get("supports_structured_output")
+        if provider_data else None
+    )
+    if supported is not True:
+        raise JudgeProviderCapabilityError(
+            "Judge provider lacks verified structured output: "
+            f"provider={provider}, model={model}, "
+            f"supports_structured_output={supported!r}"
+        )
+    return provider_data
+
+
+def _request_judge_content(model: str, provider: str, prompt: str) -> str:
+    try:
+        completion = get_judge_client().chat.completions.create(
+            model=model,
+            messages=[{"role": "user", "content": prompt}],
+            max_tokens=300,
+            temperature=0,
+            response_format=JUDGE_RESPONSE_FORMAT
+        )
+    except HfHubHTTPError as error:
+        if _is_structured_output_capability_error(error):
+            status = getattr(
+                getattr(error, "response", None), "status_code", "unknown"
+            )
+            raise JudgeProviderCapabilityError(
+                "Judge structured-output capability error: "
+                f"provider={provider}, model={model}, status={status}, "
+                f"detail={_safe_provider_detail(error)}"
+            ) from error
+        raise
+    return completion.choices[0].message.content
+
+
+def run_judge_preflight() -> dict:
+    model = require_judge_model()
+    provider = require_judge_provider()
+    provider_data = verify_structured_output_metadata()
+    prompt_template = get_prompt("faithfulness_judge")
+    prompt = prompt_template.render(
+        question="What is the calibration code?",
+        answer="The calibration code is PREFLIGHT-001.",
+        context="[S1] The calibration code is PREFLIGHT-001."
+    )
+    raw_content = _request_judge_content(model, provider, prompt)
+    try:
+        parse_judgment(raw_content, prompt_template.qualified_version)
+    except JudgeResponseError as error:
+        logger.error("Judge preflight raw_content=%r error=%s", raw_content, error)
+        raise JudgeProviderCapabilityError(
+            f"Judge schema preflight failed: provider={provider}, model={model}, "
+            f"detail={error}"
+        ) from error
+    return {
+        "provider": provider,
+        "model": model,
+        "supports_structured_output": True,
+        "prompt_version": prompt_template.qualified_version,
+        "provider_status": provider_data.get("status")
+    }
+
+
 def judge_faithfulness(
     question: str,
     answer: str,
@@ -166,27 +250,7 @@ def judge_faithfulness(
             "Judging faithfulness with prompt_version=%s",
             prompt_template.qualified_version
         )
-        try:
-            completion = get_judge_client().chat.completions.create(
-                model=model,
-                messages=[{"role": "user", "content": prompt}],
-                max_tokens=300,
-                temperature=0,
-                response_format=JUDGE_RESPONSE_FORMAT
-            )
-        except HfHubHTTPError as error:
-            if _is_structured_output_capability_error(error):
-                status = getattr(
-                    getattr(error, "response", None), "status_code", "unknown"
-                )
-                raise JudgeProviderCapabilityError(
-                    "Judge structured-output capability error: "
-                    f"provider={provider}, model={model}, status={status}, "
-                    f"detail={_safe_provider_detail(error)}"
-                ) from error
-            raise
-
-        raw_content = completion.choices[0].message.content
+        raw_content = _request_judge_content(model, provider, prompt)
         try:
             return parse_judgment(
                 raw_content,

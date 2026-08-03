@@ -138,6 +138,11 @@ policy in `eval_config.yaml` requires a complete, error-free run and an initial
 mean-faithfulness score of `0.80`; that threshold is provisional until a full
 150-case baseline and its per-question score distribution have been reviewed.
 
+The current baseline series uses `Qwen/Qwen3-14B` through `nscale`. It is a clean
+break from incomplete Qwen2.5 provider experiments, not a calibrated continuation.
+Before fixture upload, the runner checks live structured-output metadata and makes
+one non-retried schema-conformance call so an incompatible provider fails early.
+
 ## Licensing / Safety Note
 
 All entities, names, numbers, and events in these documents are invented for

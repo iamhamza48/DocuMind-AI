@@ -376,7 +376,8 @@ def main() -> int:
         JudgeConfigurationError,
         judge_faithfulness,
         require_judge_model,
-        require_judge_provider
+        require_judge_provider,
+        run_judge_preflight
     )
 
     try:
@@ -386,12 +387,24 @@ def main() -> int:
         print(f"Configuration error: {error}", file=sys.stderr)
         return 2
 
+    print(
+        f"Checking judge preflight for {judge_model} on {judge_provider}...",
+        flush=True
+    )
+    try:
+        judge_preflight = run_judge_preflight()
+    except Exception as error:
+        print(f"Judge preflight failed: {error}", file=sys.stderr)
+        return 1
+    print("Judge preflight passed.", flush=True)
+
     from fastapi.testclient import TestClient
     from app.main import app
     metadata = {
         "started_at": datetime.now(timezone.utc).isoformat(),
         "judge_model": judge_model,
         "judge_provider": judge_provider,
+        "judge_preflight": judge_preflight,
         "answer_model": settings.HF_LLM_MODEL,
         "embedding_model": settings.HF_EMBEDDING_MODEL,
         "reranker_model": settings.HF_RERANKER_MODEL,

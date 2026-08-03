@@ -77,6 +77,77 @@ class FaithfulnessServiceTests(unittest.TestCase):
         self.assertEqual({"type": "string"}, schema["properties"]["reason"])
         self.assertNotIn("additionalProperties", schema)
 
+    def test_metadata_requires_explicit_structured_output_support(self):
+        response = Mock()
+        response.json.return_value = {"data": {"providers": [{
+            "provider": "test-provider",
+            "status": "live",
+            "supports_structured_output": True
+        }]}}
+
+        with patch.object(settings, "HF_JUDGE_MODEL", "test-judge"), patch.object(
+            faithfulness_service.httpx, "get", return_value=response
+        ) as metadata_request:
+            result = faithfulness_service.verify_structured_output_metadata()
+
+        self.assertTrue(result["supports_structured_output"])
+        metadata_request.assert_called_once()
+
+    def test_metadata_fails_closed_when_support_is_not_true(self):
+        response = Mock()
+        response.json.return_value = {"data": {"providers": [{
+            "provider": "test-provider",
+            "status": "live",
+            "supports_structured_output": False
+        }]}}
+
+        with patch.object(settings, "HF_JUDGE_MODEL", "test-judge"), patch.object(
+            faithfulness_service.httpx, "get", return_value=response
+        ), self.assertRaisesRegex(
+            faithfulness_service.JudgeProviderCapabilityError,
+            "supports_structured_output=False"
+        ):
+            faithfulness_service.verify_structured_output_metadata()
+
+    def test_preflight_malformed_response_is_not_retried(self):
+        client = Mock()
+        client.chat.completions.create.return_value = completion_with("not json")
+
+        with patch.object(settings, "HF_JUDGE_MODEL", "test-judge"), patch.object(
+            faithfulness_service,
+            "verify_structured_output_metadata",
+            return_value={"status": "live"}
+        ), patch.object(
+            faithfulness_service, "get_judge_client", return_value=client
+        ), self.assertLogs(
+            faithfulness_service.logger, "ERROR"
+        ), self.assertRaisesRegex(
+            faithfulness_service.JudgeProviderCapabilityError,
+            "schema preflight failed"
+        ):
+            faithfulness_service.run_judge_preflight()
+
+        client.chat.completions.create.assert_called_once()
+
+    def test_preflight_accepts_one_schema_conformant_response(self):
+        client = Mock()
+        client.chat.completions.create.return_value = completion_with(
+            '{"score": 1, "verdict": "supported", "reason": "Supported."}'
+        )
+
+        with patch.object(settings, "HF_JUDGE_MODEL", "test-judge"), patch.object(
+            faithfulness_service,
+            "verify_structured_output_metadata",
+            return_value={"status": "live"}
+        ), patch.object(
+            faithfulness_service, "get_judge_client", return_value=client
+        ):
+            result = faithfulness_service.run_judge_preflight()
+
+        self.assertEqual("test-provider", result["provider"])
+        self.assertTrue(result["supports_structured_output"])
+        client.chat.completions.create.assert_called_once()
+
     def test_invalid_json_is_retried_exactly_once(self):
         client = Mock()
         client.chat.completions.create.side_effect = [
@@ -185,14 +256,14 @@ class FaithfulnessServiceTests(unittest.TestCase):
 
     def test_cached_client_is_constructed_with_pinned_provider(self):
         with patch.object(settings, "HF_JUDGE_MODEL", "test-judge"), patch.object(
-            settings, "HF_JUDGE_PROVIDER", "featherless-ai"
+            settings, "HF_JUDGE_PROVIDER", "nscale"
         ), patch.object(settings, "HF_TOKEN", "test-token"), patch.object(
             faithfulness_service, "InferenceClient"
         ) as client_class:
             faithfulness_service.get_judge_client()
 
         client_class.assert_called_once_with(
-            provider="featherless-ai", api_key="test-token"
+            provider="nscale", api_key="test-token"
         )
 
     def test_runner_requires_an_explicit_judge_model(self):

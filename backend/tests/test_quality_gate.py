@@ -78,7 +78,8 @@ class QualityGateTests(unittest.TestCase):
         self.assertIn(f"--cases-per-group {cases}", workflow)
         self.assertNotIn("pull_request_target", workflow)
         self.assertIn("if: always()", workflow)
-        self.assertIn("HF_JUDGE_PROVIDER: featherless-ai", workflow)
+        self.assertIn("HF_JUDGE_MODEL: Qwen/Qwen3-14B", workflow)
+        self.assertIn("HF_JUDGE_PROVIDER: nscale", workflow)
 
 
 if __name__ == "__main__":

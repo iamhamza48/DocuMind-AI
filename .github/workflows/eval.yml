@@ -58,8 +58,8 @@ jobs:
     timeout-minutes: 360
     env:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
-      HF_JUDGE_MODEL: Qwen/Qwen2.5-7B-Instruct
-      HF_JUDGE_PROVIDER: featherless-ai
+      HF_JUDGE_MODEL: Qwen/Qwen3-14B
+      HF_JUDGE_PROVIDER: nscale
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6

@@ -143,8 +143,8 @@ The Vite development server normally runs at `http://localhost:5173`.
 | `HF_TOKEN` | Secret Hugging Face API token | `your_hugging_face_token_here` |
 | `HF_EMBEDDING_MODEL` | Embedding model identifier | `sentence-transformers/all-MiniLM-L6-v2` |
 | `HF_LLM_MODEL` | Answer-generation model identifier | `openai/gpt-oss-120b:fastest` |
-| `HF_JUDGE_MODEL` | Required only by offline faithfulness evaluation | `Qwen/Qwen2.5-7B-Instruct` |
-| `HF_JUDGE_PROVIDER` | Required pinned provider for offline judging | `featherless-ai` |
+| `HF_JUDGE_MODEL` | Required only by offline faithfulness evaluation | `Qwen/Qwen3-14B` |
+| `HF_JUDGE_PROVIDER` | Required pinned provider for offline judging | `nscale` |
 | `HF_RERANKER_MODEL` | Local cross-encoder model identifier | `cross-encoder/ms-marco-MiniLM-L6-v2` |
 | `RERANKER_CANDIDATE_K` | Hybrid candidates sent to the reranker | `20` |
 | `RERANKER_FINAL_K` | Default chunks returned after reranking | `3` |
@@ -207,9 +207,8 @@ Validate fixture references and dataset invariants from `backend/` with:
 The evaluator runs the real upload and chat routes in-process, so no separate
 Uvicorn server is needed. It still calls Hugging Face for embeddings, answers,
 and judging; "offline" means batch evaluation outside the web UI, not network-free.
-Set `HF_JUDGE_MODEL=Qwen/Qwen2.5-7B-Instruct` and
-`HF_JUDGE_PROVIDER=featherless-ai` in `backend/.env`, then start with one case from
-the project root:
+Set `HF_JUDGE_MODEL=Qwen/Qwen3-14B` and `HF_JUDGE_PROVIDER=nscale` in
+`backend/.env`, then start with one case from the project root:
 
 ```powershell
 .\backend\venv\Scripts\python.exe .\eval\run_eval.py --limit 1
@@ -234,6 +233,17 @@ unconstrained prose.
 The provider schema enforces structure, required fields, basic types, and the
 verdict enum. Local validation enforces the exact field set, score range, and
 non-empty reason because some provider grammar compilers reject those constraints.
+Before uploading fixtures, the runner requires live router metadata to report
+structured-output support for the exact model/provider and makes one
+schema-conformance judge call. This preflight never retries; normal evaluation
+still retries exactly once only after receiving malformed or locally invalid
+judge content.
+
+`Qwen/Qwen3-14B` on `nscale` starts a clean evaluation series. The earlier
+Qwen2.5/Together and Qwen2.5/Featherless attempts did not complete a representative
+run, so there is no defensible paired calibration baseline. Do not treat scores
+across that judge cutover as directly comparable; establish the initial baseline
+with the first completed 150-case Qwen3/nscale run.
 A full run performs roughly 150 answer calls and 150 judge calls, in addition to
 embedding and reranking. Because fixtures use the real upload route, local
 ignored upload/Chroma data grows with each run; CI uses a fresh workspace.
@@ -243,7 +253,7 @@ ignored upload/Chroma data grows with each run; CI uses a fresh workspace.
 Add `HF_TOKEN` under **Repository settings > Secrets and variables > Actions** as
 an encrypted repository secret. Do not commit the token or define it as a plain
 workflow variable. The judge model is the non-secret workflow value
-`HF_JUDGE_MODEL=Qwen/Qwen2.5-7B-Instruct`.
+`HF_JUDGE_MODEL=Qwen/Qwen3-14B`.
 
 Trusted pull requests evaluate a deterministic, balanced 18-case sample: two
 cases from every fixture/category combination. CI requires a completed run, zero

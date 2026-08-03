@@ -59,7 +59,7 @@ jobs:
     env:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       HF_JUDGE_MODEL: Qwen/Qwen2.5-7B-Instruct
-      HF_JUDGE_PROVIDER: together
+      HF_JUDGE_PROVIDER: featherless-ai
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6

@@ -144,7 +144,7 @@ The Vite development server normally runs at `http://localhost:5173`.
 | `HF_EMBEDDING_MODEL` | Embedding model identifier | `sentence-transformers/all-MiniLM-L6-v2` |
 | `HF_LLM_MODEL` | Answer-generation model identifier | `openai/gpt-oss-120b:fastest` |
 | `HF_JUDGE_MODEL` | Required only by offline faithfulness evaluation | `Qwen/Qwen2.5-7B-Instruct` |
-| `HF_JUDGE_PROVIDER` | Required pinned provider for offline judging | `together` |
+| `HF_JUDGE_PROVIDER` | Required pinned provider for offline judging | `featherless-ai` |
 | `HF_RERANKER_MODEL` | Local cross-encoder model identifier | `cross-encoder/ms-marco-MiniLM-L6-v2` |
 | `RERANKER_CANDIDATE_K` | Hybrid candidates sent to the reranker | `20` |
 | `RERANKER_FINAL_K` | Default chunks returned after reranking | `3` |
@@ -208,7 +208,7 @@ The evaluator runs the real upload and chat routes in-process, so no separate
 Uvicorn server is needed. It still calls Hugging Face for embeddings, answers,
 and judging; "offline" means batch evaluation outside the web UI, not network-free.
 Set `HF_JUDGE_MODEL=Qwen/Qwen2.5-7B-Instruct` and
-`HF_JUDGE_PROVIDER=together` in `backend/.env`, then start with one case from
+`HF_JUDGE_PROVIDER=featherless-ai` in `backend/.env`, then start with one case from
 the project root:
 
 ```powershell

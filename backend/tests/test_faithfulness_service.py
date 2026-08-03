@@ -185,14 +185,14 @@ class FaithfulnessServiceTests(unittest.TestCase):
 
     def test_cached_client_is_constructed_with_pinned_provider(self):
         with patch.object(settings, "HF_JUDGE_MODEL", "test-judge"), patch.object(
-            settings, "HF_JUDGE_PROVIDER", "together"
+            settings, "HF_JUDGE_PROVIDER", "featherless-ai"
         ), patch.object(settings, "HF_TOKEN", "test-token"), patch.object(
             faithfulness_service, "InferenceClient"
         ) as client_class:
             faithfulness_service.get_judge_client()
 
         client_class.assert_called_once_with(
-            provider="together", api_key="test-token"
+            provider="featherless-ai", api_key="test-token"
         )
 
     def test_runner_requires_an_explicit_judge_model(self):

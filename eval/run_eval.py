@@ -17,11 +17,6 @@ DEFAULT_RESULTS_DIR = REPO_ROOT / "eval" / "results"
 # The evaluator imports production services, but it must work from any cwd.
 sys.path.insert(0, str(BACKEND_ROOT))
 
-from app.services.citation_service import (
-    CITATION_FAILURE_RESPONSE,
-    NOT_FOUND_RESPONSE
-)
-
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Run the golden RAG evaluation")
@@ -108,6 +103,12 @@ def build_judge_context(sources: list[dict]) -> str:
 
 
 def is_abstention(answer: str) -> bool:
+    # Import here to avoid importing app.* modules at module import time
+    # (which can perform heavy or environment-specific initialization).
+    from app.services.citation_service import (
+        CITATION_FAILURE_RESPONSE,
+        NOT_FOUND_RESPONSE
+    )
     return answer.strip() in {NOT_FOUND_RESPONSE, CITATION_FAILURE_RESPONSE}
 
 

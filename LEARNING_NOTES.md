@@ -66,6 +66,10 @@
 - **Durable checkpoint** — Appending and syncing each JSONL result preserves completed cases when a later provider call fails. Checkpoint writing lives in `append_result()` and `write_summary()`.
 - **Prompt-version traceability** — Saving both answer and judge prompt versions makes an evaluation result reproducible across prompt changes. These fields are stored in every completed result.
 
+- **Structured output** — Supplying a strict JSON Schema through `response_format` constrains the judge at generation time instead of relying only on prompt instructions. The schema lives in `JUDGE_RESPONSE_FORMAT` in `backend/app/services/faithfulness_service.py`.
+- **Provider-capability error** — A provider that rejects structured output is a configuration incompatibility, so it fails immediately instead of consuming a malformed-output retry. Detection lives in `_is_structured_output_capability_error()`.
+- **Safe raw-response logging** — Logging only invalid message content with escaped representation exposes formatting errors without recording the token, request, or complete provider response. It lives in `judge_faithfulness()`.
+
 ## Phase 7 — CI Quality Gate
 
 - **Balanced evaluation sample** — Taking the same number of cases from every fixture/category combination prevents a quick PR check from overrepresenting one document or question type. It lives in `filter_records()` in `eval/run_eval.py`.

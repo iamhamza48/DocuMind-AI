@@ -1,6 +1,9 @@
 import unittest
 from unittest.mock import Mock, patch
 
+import httpx
+from huggingface_hub.utils import HfHubHTTPError
+
 from app.core.config import settings
 from app.services import faithfulness_service
 
@@ -17,19 +20,57 @@ class FaithfulnessServiceTests(unittest.TestCase):
 
     def test_parses_a_valid_judgment(self):
         judgment = faithfulness_service.parse_judgment(
-            '{"score": 0.75, "verdict": "fail", "reason": "One claim is unsupported."}',
+            '{"score": 0.75, "verdict": "partially_supported", '
+            '"reason": "One claim is unsupported."}',
             "faithfulness_judge.v1"
         )
 
         self.assertEqual(0.75, judgment.score)
-        self.assertEqual("fail", judgment.verdict)
+        self.assertEqual("partially_supported", judgment.verdict)
         self.assertEqual("faithfulness_judge.v1", judgment.prompt_version)
+
+    def test_parser_rejects_extra_fields_and_old_verdicts(self):
+        invalid_responses = [
+            '{"score": 1, "verdict": "supported", "reason": "OK", "extra": true}',
+            '{"score": 1, "verdict": "pass", "reason": "Old contract"}'
+        ]
+
+        for response in invalid_responses:
+            with self.subTest(response=response), self.assertRaises(
+                faithfulness_service.JudgeResponseError
+            ):
+                faithfulness_service.parse_judgment(
+                    response, "faithfulness_judge.v2"
+                )
+
+    def test_valid_structured_json_is_requested_and_parsed(self):
+        client = Mock()
+        client.chat.completions.create.return_value = completion_with(
+            '{"score": 1, "verdict": "supported", "reason": "Supported."}'
+        )
+
+        with patch.object(settings, "HF_JUDGE_MODEL", "test-judge"), patch.object(
+            faithfulness_service, "get_judge_client", return_value=client
+        ):
+            judgment = faithfulness_service.judge_faithfulness(
+                "Question", "Answer", "Context"
+            )
+
+        self.assertEqual("supported", judgment.verdict)
+        call = client.chat.completions.create.call_args.kwargs
+        self.assertEqual(0, call["temperature"])
+        self.assertEqual(
+            faithfulness_service.JUDGE_RESPONSE_FORMAT,
+            call["response_format"]
+        )
 
     def test_invalid_json_is_retried_exactly_once(self):
         client = Mock()
         client.chat.completions.create.side_effect = [
             completion_with("not json"),
-            completion_with('{"score": 1, "verdict": "pass", "reason": "Supported."}')
+            completion_with(
+                '{"score": 1, "verdict": "supported", "reason": "Supported."}'
+            )
         ]
 
         with patch.object(settings, "HF_JUDGE_MODEL", "test-judge"), patch.object(
@@ -37,17 +78,36 @@ class FaithfulnessServiceTests(unittest.TestCase):
             "get_judge_client",
             return_value=client
         ):
-            judgment = faithfulness_service.judge_faithfulness(
-                "Question", "Answer [S1].", "[S1] Context"
-            )
+            with self.assertLogs(faithfulness_service.logger, "WARNING") as logs:
+                judgment = faithfulness_service.judge_faithfulness(
+                    "Question", "Answer [S1].", "[S1] Context"
+                )
 
         self.assertEqual(1.0, judgment.score)
         self.assertEqual(2, client.chat.completions.create.call_count)
+        self.assertIn("raw_content='not json'", "\n".join(logs.output))
+
+    def test_two_malformed_responses_stop_after_one_retry(self):
+        client = Mock()
+        client.chat.completions.create.side_effect = [
+            completion_with("first invalid"), completion_with("second invalid")
+        ]
+
+        with patch.object(settings, "HF_JUDGE_MODEL", "test-judge"), patch.object(
+            faithfulness_service, "get_judge_client", return_value=client
+        ), self.assertLogs(faithfulness_service.logger, "WARNING") as logs:
+            with self.assertRaises(faithfulness_service.JudgeResponseError):
+                faithfulness_service.judge_faithfulness(
+                    "Question", "Answer", "Context"
+                )
+
+        self.assertEqual(2, client.chat.completions.create.call_count)
+        self.assertIn("raw_content='second invalid'", "\n".join(logs.output))
 
     def test_low_valid_score_does_not_trigger_a_retry(self):
         client = Mock()
         client.chat.completions.create.return_value = completion_with(
-            '{"score": 0, "verdict": "fail", "reason": "Unsupported."}'
+            '{"score": 0, "verdict": "unsupported", "reason": "Unsupported."}'
         )
 
         with patch.object(settings, "HF_JUDGE_MODEL", "test-judge"), patch.object(
@@ -71,6 +131,29 @@ class FaithfulnessServiceTests(unittest.TestCase):
             "get_judge_client",
             return_value=client
         ), self.assertRaisesRegex(RuntimeError, "rate limited"):
+            faithfulness_service.judge_faithfulness(
+                "Question", "Answer", "Context"
+            )
+
+        client.chat.completions.create.assert_called_once()
+
+    def test_unsupported_response_format_has_a_capability_error(self):
+        client = Mock()
+        response = httpx.Response(
+            400,
+            request=httpx.Request("POST", "https://router.huggingface.co/v1/chat")
+        )
+        client.chat.completions.create.side_effect = HfHubHTTPError(
+            "Provider does not support response_format json_schema",
+            response=response
+        )
+
+        with patch.object(settings, "HF_JUDGE_MODEL", "test-judge"), patch.object(
+            faithfulness_service, "get_judge_client", return_value=client
+        ), self.assertRaisesRegex(
+            faithfulness_service.JudgeProviderCapabilityError,
+            "does not support"
+        ):
             faithfulness_service.judge_faithfulness(
                 "Question", "Answer", "Context"
             )

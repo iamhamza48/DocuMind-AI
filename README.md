@@ -223,6 +223,12 @@ Useful filters can be combined:
 Timestamped summaries and per-question JSONL files are written to
 `eval/results/`. Each completed row is flushed immediately; a provider failure
 leaves a `.partial.json` summary and stops without discarding earlier cases.
+A strict `response_format` JSON Schema requires `score`, `verdict`, and `reason`.
+Verdicts are `supported`, `partially_supported`, or `unsupported`; only the first
+counts toward `faithfulness_pass_rate`. Invalid raw message content is logged in
+escaped form, then retried exactly once. A provider that rejects structured
+output fails immediately with a capability error instead of falling back to
+unconstrained prose.
 A full run performs roughly 150 answer calls and 150 judge calls, in addition to
 embedding and reranking. Because fixtures use the real upload route, local
 ignored upload/Chroma data grows with each run; CI uses a fresh workspace.

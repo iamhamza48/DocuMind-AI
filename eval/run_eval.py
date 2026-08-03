@@ -224,7 +224,7 @@ def build_summary(
         "error_cases": len(results) - len(completed),
         "mean_faithfulness": _average(scores),
         "faithfulness_pass_rate": _average([
-            1.0 if result["faithfulness"]["verdict"] == "pass" else 0.0
+            1.0 if result["faithfulness"]["verdict"] == "supported" else 0.0
             for result in completed
         ]),
         "citation_valid_rate": _average([

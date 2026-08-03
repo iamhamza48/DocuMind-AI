@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from huggingface_hub import InferenceClient
+from huggingface_hub.utils import HfHubHTTPError
 
 from app.core.config import settings
 from app.services.prompt_registry import get_prompt
@@ -12,6 +13,25 @@ from app.services.prompt_registry import get_prompt
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
 
+VERDICTS = {"supported", "partially_supported", "unsupported"}
+JUDGE_RESPONSE_FORMAT = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "faithfulness_judgment",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "properties": {
+                "score": {"type": "number", "minimum": 0, "maximum": 1},
+                "verdict": {"type": "string", "enum": sorted(VERDICTS)},
+                "reason": {"type": "string", "minLength": 1}
+            },
+            "required": ["score", "verdict", "reason"],
+            "additionalProperties": False
+        }
+    }
+}
+
 
 class JudgeConfigurationError(RuntimeError):
     """The offline judge cannot run with the current environment."""
@@ -19,6 +39,10 @@ class JudgeConfigurationError(RuntimeError):
 
 class JudgeResponseError(ValueError):
     """The provider responded, but its content violated the JSON contract."""
+
+
+class JudgeProviderCapabilityError(RuntimeError):
+    """The selected provider cannot enforce the required structured output."""
 
 
 @dataclass(frozen=True)
@@ -48,6 +72,10 @@ def parse_judgment(
 
     if not isinstance(data, dict):
         raise JudgeResponseError("Judge JSON must be an object")
+    if set(data) != {"score", "verdict", "reason"}:
+        raise JudgeResponseError(
+            "Judge JSON must contain exactly score, verdict, and reason"
+        )
 
     score = data.get("score")
     verdict = data.get("verdict")
@@ -56,8 +84,10 @@ def parse_judgment(
         raise JudgeResponseError("Judge score must be a number")
     if not 0 <= float(score) <= 1:
         raise JudgeResponseError("Judge score must be between 0 and 1")
-    if not isinstance(verdict, str) or verdict.lower() not in {"pass", "fail"}:
-        raise JudgeResponseError("Judge verdict must be pass or fail")
+    if not isinstance(verdict, str) or verdict.lower() not in VERDICTS:
+        raise JudgeResponseError(
+            "Judge verdict must be supported, partially_supported, or unsupported"
+        )
     if not isinstance(reason, str) or not reason.strip():
         raise JudgeResponseError("Judge reason must be a non-empty string")
 
@@ -87,6 +117,17 @@ def get_judge_client() -> InferenceClient:
     return InferenceClient(api_key=settings.HF_TOKEN)
 
 
+def _is_structured_output_capability_error(error: HfHubHTTPError) -> bool:
+    status_code = getattr(getattr(error, "response", None), "status_code", None)
+    detail = str(error).lower()
+    capability_terms = (
+        "response_format", "json schema", "json_schema", "structured"
+    )
+    return status_code in {400, 422} and any(
+        term in detail for term in capability_terms
+    )
+
+
 def judge_faithfulness(
     question: str,
     answer: str,
@@ -105,18 +146,36 @@ def judge_faithfulness(
             "Judging faithfulness with prompt_version=%s",
             prompt_template.qualified_version
         )
-        completion = get_judge_client().chat.completions.create(
-            model=model,
-            messages=[{"role": "user", "content": prompt}],
-            max_tokens=300,
-            temperature=0
-        )
+        try:
+            completion = get_judge_client().chat.completions.create(
+                model=model,
+                messages=[{"role": "user", "content": prompt}],
+                max_tokens=300,
+                temperature=0,
+                response_format=JUDGE_RESPONSE_FORMAT
+            )
+        except HfHubHTTPError as error:
+            if _is_structured_output_capability_error(error):
+                raise JudgeProviderCapabilityError(
+                    f"The selected provider for {model} does not support the "
+                    "required strict JSON-schema response_format"
+                ) from error
+            raise
+
+        raw_content = completion.choices[0].message.content
         try:
             return parse_judgment(
-                completion.choices[0].message.content,
+                raw_content,
                 prompt_template.qualified_version
             )
-        except JudgeResponseError:
+        except JudgeResponseError as error:
+            # %r escapes control characters while preserving the returned format.
+            logger.warning(
+                "Invalid judge response attempt=%s/2 raw_content=%r error=%s",
+                attempt + 1,
+                raw_content,
+                error
+            )
             if attempt == 1:
                 raise
             logger.warning("Judge JSON was invalid; retrying exactly once")

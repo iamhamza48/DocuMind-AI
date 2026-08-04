@@ -74,11 +74,12 @@
 - **Capability preflight** — Checking live provider metadata and one real schema response before corpus work catches advertised or actual structured-output incompatibility early. It lives in `verify_structured_output_metadata()` and `run_judge_preflight()`.
 - **Evaluation-series break** — Changing the judge model can shift scores independently of RAG quality, so results after the switch require a new baseline when the old judge never completed a representative calibration run. The decision is documented in `README.md` and `eval/README.md`.
 
-## Phase 7 — CI Quality Gate
+## Phase 7 — CI and Manual Quality Evaluation
 
-- **Balanced evaluation sample** — Taking the same number of cases from every fixture/category combination prevents a quick PR check from overrepresenting one document or question type. It lives in `filter_records()` in `eval/run_eval.py`.
+- **Balanced evaluation sample** — Taking the same number of cases from every fixture/category combination prevents an optional local smoke test from overrepresenting one document or question type. It lives in `filter_records()` in `eval/run_eval.py`.
 - **Quality gate** — A deterministic policy converts evaluation output into pass/fail only after checking completion, errors, and the configured threshold. It lives in `check_quality()` in `eval/check_quality_gate.py` and `eval/eval_config.yaml`.
 - **Provisional threshold** — An initial boundary can wire CI before a baseline exists, but must be recalibrated from a full run and score distribution. The current `0.80` minimum lives in `eval/eval_config.yaml`.
-- **Trusted pull request** — A same-repository branch can use encrypted repository secrets, while forked code cannot. This routing lives in `.github/workflows/eval.yml`.
+- **Secret-free PR gate** — Pull requests run deterministic tests and builds without external API calls, so provider outages and exhausted credits cannot block code validation. It lives in the `checks` job in `.github/workflows/eval.yml`.
 - **Workflow artifact** — Persisted results make a failed quality run inspectable after its runner stops. The unconditional upload step lives in `.github/workflows/eval.yml`.
-- **Manual dispatch** — A user-triggered workflow runs the slower full benchmark without charging that cost to every pull request. It is configured by `workflow_dispatch` in `.github/workflows/eval.yml`.
+- **Manual dispatch** — A user-triggered workflow runs the full external-model benchmark without charging that cost to every pull request. It is configured by `workflow_dispatch` in `.github/workflows/eval.yml`.
+- **External-service isolation** — Keeping provider-dependent evaluation outside required PR checks prevents billing limits or capability drift from looking like code regressions. The boundary is the manual-only `evaluation` job in `.github/workflows/eval.yml`.

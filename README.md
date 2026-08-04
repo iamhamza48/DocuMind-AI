@@ -248,32 +248,30 @@ A full run performs roughly 150 answer calls and 150 judge calls, in addition to
 embedding and reranking. Because fixtures use the real upload route, local
 ignored upload/Chroma data grows with each run; CI uses a fresh workspace.
 
-## Pull-request quality gate
+## Pull-request checks and manual quality evaluation
 
 Add `HF_TOKEN` under **Repository settings > Secrets and variables > Actions** as
 an encrypted repository secret. Do not commit the token or define it as a plain
 workflow variable. The judge model is the non-secret workflow value
 `HF_JUDGE_MODEL=Qwen/Qwen3-14B`.
 
-Trusted pull requests evaluate a deterministic, balanced 18-case sample: two
-cases from every fixture/category combination. CI requires a completed run, zero
-provider/parsing/evaluation errors, and mean faithfulness of at least `0.80`.
-This threshold is provisional because no full Phase 6 baseline exists yet; after
-the first successful 150-case run, review it against the measured mean and score
-distribution before treating it as stable.
+Pull requests run only secret-free backend tests and the frontend build. They do
+not call Hugging Face for answer generation or judging, so unavailable providers,
+exhausted free credits, and missing repository secrets cannot block ordinary PRs.
+The tradeoff is that faithfulness regressions are not automatically detected on
+each PR.
 
-Run all 150 cases from **Actions > RAG quality gate > Run workflow**. Every
-trusted run uploads summaries and per-question JSONL under a
-`rag-evaluation-<run-id>` artifact, even on failure. Forked pull requests never
-receive `HF_TOKEN`; they still run mocked backend tests and the frontend build,
-then clearly report that live evaluation was skipped. Keep this workflow on
-`pull_request`, not `pull_request_target`, to protect the fork trust boundary.
+Run all 150 cases manually from **Actions > RAG quality gate > Run workflow**.
+The manual job requires `HF_TOKEN`, applies the provisional `0.80` threshold,
+and uploads summaries and per-question JSONL under a
+`rag-evaluation-<run-id>` artifact even on failure. Provider capability can
+change independently of this repository; the preflight will stop clearly if
+the configured model/provider no longer supports strict structured output.
 
 After the workflow has run once, add a branch ruleset for the protected branch
-and require both `Unit tests and frontend build` and `Trusted RAG evaluation`.
-The first check protects every PR from ordinary test/build failures; the second
-enforces live quality on trusted PRs and reports success when its job is
-conditionally skipped for a fork.
+and require `Unit tests and frontend build`. Do not require `Manual RAG
+evaluation` as a PR status check because that job runs only through manual
+dispatch.
 
 ## Running locally
 

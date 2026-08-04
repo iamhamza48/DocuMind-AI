@@ -26,6 +26,7 @@ class Settings:
 
     # Chat does not need a judge; the offline runner validates this separately.
     HF_JUDGE_MODEL: str | None = os.getenv("HF_JUDGE_MODEL")
+    HF_JUDGE_PROVIDER: str | None = os.getenv("HF_JUDGE_PROVIDER")
 
     HF_RERANKER_MODEL: str = os.getenv(
         "HF_RERANKER_MODEL",

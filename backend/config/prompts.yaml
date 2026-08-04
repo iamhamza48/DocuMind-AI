@@ -28,7 +28,7 @@ answer:
         Answer:
 
 faithfulness_judge:
-  active_version: v1
+  active_version: v2
   required_variables:
     - question
     - answer
@@ -47,6 +47,29 @@ faithfulness_judge:
         Return only one JSON object with exactly these fields:
         {{"score": 0.0, "verdict": "pass or fail", "reason": "brief explanation"}}
         Use verdict "pass" only when no factual claim is unsupported.
+
+        Question:
+        {question}
+
+        Answer:
+        {answer}
+
+        Retrieved context:
+        {context}
+    v2:
+      template: |-
+        You are evaluating whether a RAG answer is faithful to retrieved PDF context.
+
+        Judge only support from the supplied context, not outside knowledge.
+        A score of 1 means every factual claim is supported by the context.
+        A score of 0 means material claims are unsupported; use intermediate scores
+        when only some claims are supported. A safe abstention makes no unsupported
+        factual claim and may receive a score of 1; usefulness is measured separately.
+
+        Classify the answer as "supported" when every factual claim is supported,
+        "partially_supported" when only some claims are supported, or "unsupported"
+        when its material claims lack support. Return the structured object required
+        by the response schema.
 
         Question:
         {question}

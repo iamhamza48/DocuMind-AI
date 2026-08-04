@@ -42,23 +42,17 @@ jobs:
         working-directory: frontend
         run: npm run build
 
-  fork-notice:
-    name: Fork evaluation notice
-    needs: checks
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo "Skipping Hugging Face evaluation because forked pull requests cannot receive repository secrets."
-
   evaluation:
-    name: Trusted RAG evaluation
+    name: Manual RAG evaluation
     needs: checks
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    # External-model evaluation consumes HF credits, so PRs run only free checks.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 360
     env:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
-      HF_JUDGE_MODEL: Qwen/Qwen2.5-7B-Instruct
+      HF_JUDGE_MODEL: Qwen/Qwen3-14B
+      HF_JUDGE_PROVIDER: nscale
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -75,11 +69,7 @@ jobs:
       - name: Require the Hugging Face repository secret
         shell: bash
         run: test -n "$HF_TOKEN" || (echo "::error::Add HF_TOKEN as a repository Actions secret." && exit 1)
-      - name: Run balanced 18-case PR evaluation
-        if: github.event_name == 'pull_request'
-        run: python eval/run_eval.py --cases-per-group 2
       - name: Run full 150-case manual evaluation
-        if: github.event_name == 'workflow_dispatch'
         run: python eval/run_eval.py
       - name: Apply the quality gate
         run: python eval/check_quality_gate.py

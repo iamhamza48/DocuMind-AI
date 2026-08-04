@@ -132,11 +132,23 @@ are no unintended contradictions.
    structured/tabular) or a particular question type (exact-match vs. semantic
    vs. multi-hop vs. abstention).
 
-For a reproducible local equivalent of the trusted pull-request sample, run
-`python eval/run_eval.py --cases-per-group 2` from the repository root. The CI
-policy in `eval_config.yaml` requires a complete, error-free run and an initial
-mean-faithfulness score of `0.80`; that threshold is provisional until a full
-150-case baseline and its per-question score distribution have been reviewed.
+For an optional balanced local smoke test, run
+`python eval/run_eval.py --cases-per-group 2` from the repository root. Pull
+requests do not execute this command because external answer and judge calls
+consume provider credits. PRs run only backend tests and the frontend build.
+
+Run the complete 150-case quality evaluation manually from **Actions > RAG
+quality gate > Run workflow**. The manual job requires `HF_TOKEN`, requires a
+complete error-free run, and applies the provisional mean-faithfulness threshold
+of `0.80` from `eval_config.yaml`. Review that threshold after the first completed
+baseline and its per-question score distribution are available.
+
+The current baseline series uses `Qwen/Qwen3-14B` through `nscale`. It is a clean
+break from incomplete Qwen2.5 provider experiments, not a calibrated continuation.
+Before fixture upload, the runner checks live structured-output metadata and makes
+one non-retried schema-conformance call so an incompatible provider fails early.
+Provider capabilities are external and may change; a manual run can therefore
+fail preflight even when repository tests and the frontend build are healthy.
 
 ## Licensing / Safety Note
 

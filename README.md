@@ -143,7 +143,8 @@ The Vite development server normally runs at `http://localhost:5173`.
 | `HF_TOKEN` | Secret Hugging Face API token | `your_hugging_face_token_here` |
 | `HF_EMBEDDING_MODEL` | Embedding model identifier | `sentence-transformers/all-MiniLM-L6-v2` |
 | `HF_LLM_MODEL` | Answer-generation model identifier | `openai/gpt-oss-120b:fastest` |
-| `HF_JUDGE_MODEL` | Required only by offline faithfulness evaluation | `Qwen/Qwen2.5-7B-Instruct` |
+| `HF_JUDGE_MODEL` | Required only by offline faithfulness evaluation | `Qwen/Qwen3-14B` |
+| `HF_JUDGE_PROVIDER` | Required pinned provider for offline judging | `nscale` |
 | `HF_RERANKER_MODEL` | Local cross-encoder model identifier | `cross-encoder/ms-marco-MiniLM-L6-v2` |
 | `RERANKER_CANDIDATE_K` | Hybrid candidates sent to the reranker | `20` |
 | `RERANKER_FINAL_K` | Default chunks returned after reranking | `3` |
@@ -206,8 +207,8 @@ Validate fixture references and dataset invariants from `backend/` with:
 The evaluator runs the real upload and chat routes in-process, so no separate
 Uvicorn server is needed. It still calls Hugging Face for embeddings, answers,
 and judging; "offline" means batch evaluation outside the web UI, not network-free.
-Set `HF_JUDGE_MODEL=Qwen/Qwen2.5-7B-Instruct` in `backend/.env`, then start with
-one case from the project root:
+Set `HF_JUDGE_MODEL=Qwen/Qwen3-14B` and `HF_JUDGE_PROVIDER=nscale` in
+`backend/.env`, then start with one case from the project root:
 
 ```powershell
 .\backend\venv\Scripts\python.exe .\eval\run_eval.py --limit 1
@@ -223,36 +224,54 @@ Useful filters can be combined:
 Timestamped summaries and per-question JSONL files are written to
 `eval/results/`. Each completed row is flushed immediately; a provider failure
 leaves a `.partial.json` summary and stops without discarding earlier cases.
+A strict `response_format` JSON Schema requires `score`, `verdict`, and `reason`.
+Verdicts are `supported`, `partially_supported`, or `unsupported`; only the first
+counts toward `faithfulness_pass_rate`. Invalid raw message content is logged in
+escaped form, then retried exactly once. A provider that rejects structured
+output fails immediately with a capability error instead of falling back to
+unconstrained prose.
+The provider schema enforces structure, required fields, basic types, and the
+verdict enum. Local validation enforces the exact field set, score range, and
+non-empty reason because some provider grammar compilers reject those constraints.
+Before uploading fixtures, the runner requires live router metadata to report
+structured-output support for the exact model/provider and makes one
+schema-conformance judge call. This preflight never retries; normal evaluation
+still retries exactly once only after receiving malformed or locally invalid
+judge content.
+
+`Qwen/Qwen3-14B` on `nscale` starts a clean evaluation series. The earlier
+Qwen2.5/Together and Qwen2.5/Featherless attempts did not complete a representative
+run, so there is no defensible paired calibration baseline. Do not treat scores
+across that judge cutover as directly comparable; establish the initial baseline
+with the first completed 150-case Qwen3/nscale run.
 A full run performs roughly 150 answer calls and 150 judge calls, in addition to
 embedding and reranking. Because fixtures use the real upload route, local
 ignored upload/Chroma data grows with each run; CI uses a fresh workspace.
 
-## Pull-request quality gate
+## Pull-request checks and manual quality evaluation
 
 Add `HF_TOKEN` under **Repository settings > Secrets and variables > Actions** as
 an encrypted repository secret. Do not commit the token or define it as a plain
 workflow variable. The judge model is the non-secret workflow value
-`HF_JUDGE_MODEL=Qwen/Qwen2.5-7B-Instruct`.
+`HF_JUDGE_MODEL=Qwen/Qwen3-14B`.
 
-Trusted pull requests evaluate a deterministic, balanced 18-case sample: two
-cases from every fixture/category combination. CI requires a completed run, zero
-provider/parsing/evaluation errors, and mean faithfulness of at least `0.80`.
-This threshold is provisional because no full Phase 6 baseline exists yet; after
-the first successful 150-case run, review it against the measured mean and score
-distribution before treating it as stable.
+Pull requests run only secret-free backend tests and the frontend build. They do
+not call Hugging Face for answer generation or judging, so unavailable providers,
+exhausted free credits, and missing repository secrets cannot block ordinary PRs.
+The tradeoff is that faithfulness regressions are not automatically detected on
+each PR.
 
-Run all 150 cases from **Actions > RAG quality gate > Run workflow**. Every
-trusted run uploads summaries and per-question JSONL under a
-`rag-evaluation-<run-id>` artifact, even on failure. Forked pull requests never
-receive `HF_TOKEN`; they still run mocked backend tests and the frontend build,
-then clearly report that live evaluation was skipped. Keep this workflow on
-`pull_request`, not `pull_request_target`, to protect the fork trust boundary.
+Run all 150 cases manually from **Actions > RAG quality gate > Run workflow**.
+The manual job requires `HF_TOKEN`, applies the provisional `0.80` threshold,
+and uploads summaries and per-question JSONL under a
+`rag-evaluation-<run-id>` artifact even on failure. Provider capability can
+change independently of this repository; the preflight will stop clearly if
+the configured model/provider no longer supports strict structured output.
 
 After the workflow has run once, add a branch ruleset for the protected branch
-and require both `Unit tests and frontend build` and `Trusted RAG evaluation`.
-The first check protects every PR from ordinary test/build failures; the second
-enforces live quality on trusted PRs and reports success when its job is
-conditionally skipped for a fork.
+and require `Unit tests and frontend build`. Do not require `Manual RAG
+evaluation` as a PR status check because that job runs only through manual
+dispatch.
 
 ## Running locally
 
@@ -358,3 +377,5 @@ Do not use a wildcard origin together with credential support. CORS controls bro
 - Stream generated answers to the frontend
 - Add automated backend and frontend tests
 - Add chat history and richer evaluation reporting
+
+## CI workflow test.

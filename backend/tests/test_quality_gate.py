@@ -4,9 +4,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import yaml
-
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
 
@@ -67,17 +64,18 @@ class QualityGateTests(unittest.TestCase):
             )
 
     def test_workflow_matches_the_versioned_evaluation_policy(self):
-        config = yaml.safe_load(
-            (REPO_ROOT / "eval" / "eval_config.yaml").read_text(encoding="utf-8")
-        )
         workflow = (
             REPO_ROOT / ".github" / "workflows" / "eval.yml"
         ).read_text(encoding="utf-8")
-        cases = config["pr_evaluation"]["cases_per_fixture_category"]
 
-        self.assertIn(f"--cases-per-group {cases}", workflow)
+        self.assertIn("pull_request:", workflow)
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("if: github.event_name == 'workflow_dispatch'", workflow)
+        self.assertNotIn("--cases-per-group", workflow)
         self.assertNotIn("pull_request_target", workflow)
         self.assertIn("if: always()", workflow)
+        self.assertIn("HF_JUDGE_MODEL: Qwen/Qwen3-14B", workflow)
+        self.assertIn("HF_JUDGE_PROVIDER: nscale", workflow)
 
 
 if __name__ == "__main__":

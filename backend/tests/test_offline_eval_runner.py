@@ -118,7 +118,7 @@ class OfflineEvaluationRunnerTests(unittest.TestCase):
     def test_one_case_uses_real_routes_with_mocked_external_models(self):
         record = run_eval.load_records()[0]
         judge = Mock(return_value=FaithfulnessJudgment(
-            1.0, "pass", "Every claim is supported.", "faithfulness_judge.v1"
+            1.0, "supported", "Every claim is supported.", "faithfulness_judge.v2"
         ))
         generation = GeneratedAnswer(
             "The vessel registry number is TC-4471 [S1].",
@@ -172,7 +172,7 @@ class OfflineEvaluationRunnerTests(unittest.TestCase):
         records = run_eval.load_records()[:2]
         judge = Mock(side_effect=[
             FaithfulnessJudgment(
-                1.0, "pass", "Supported.", "faithfulness_judge.v1"
+                1.0, "supported", "Supported.", "faithfulness_judge.v2"
             ),
             RuntimeError("rate limited")
         ])

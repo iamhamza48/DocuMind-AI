@@ -5,5 +5,3 @@ quality_gate:
   maximum_error_cases: 0
 
 # Provisional until the first successful 150-case baseline is reviewed.
-pr_evaluation:
-  cases_per_fixture_category: 2

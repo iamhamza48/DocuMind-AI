@@ -225,7 +225,7 @@ def build_summary(
         "error_cases": len(results) - len(completed),
         "mean_faithfulness": _average(scores),
         "faithfulness_pass_rate": _average([
-            1.0 if result["faithfulness"]["verdict"] == "pass" else 0.0
+            1.0 if result["faithfulness"]["verdict"] == "supported" else 0.0
             for result in completed
         ]),
         "citation_valid_rate": _average([
@@ -376,20 +376,36 @@ def main() -> int:
     from app.services.faithfulness_service import (
         JudgeConfigurationError,
         judge_faithfulness,
-        require_judge_model
+        require_judge_model,
+        require_judge_provider,
+        run_judge_preflight
     )
 
     try:
         judge_model = require_judge_model()
+        judge_provider = require_judge_provider()
     except JudgeConfigurationError as error:
         print(f"Configuration error: {error}", file=sys.stderr)
         return 2
+
+    print(
+        f"Checking judge preflight for {judge_model} on {judge_provider}...",
+        flush=True
+    )
+    try:
+        judge_preflight = run_judge_preflight()
+    except Exception as error:
+        print(f"Judge preflight failed: {error}", file=sys.stderr)
+        return 1
+    print("Judge preflight passed.", flush=True)
 
     from fastapi.testclient import TestClient
     from app.main import app
     metadata = {
         "started_at": datetime.now(timezone.utc).isoformat(),
         "judge_model": judge_model,
+        "judge_provider": judge_provider,
+        "judge_preflight": judge_preflight,
         "answer_model": settings.HF_LLM_MODEL,
         "embedding_model": settings.HF_EMBEDDING_MODEL,
         "reranker_model": settings.HF_RERANKER_MODEL,
